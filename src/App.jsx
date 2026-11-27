@@ -1,3 +1,8 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import './App.css'
+
 import {
   addDoc,
   collection,
@@ -111,6 +116,7 @@ function App() {
 
 const [employees, setEmployees] = useState([]);
 const [shifts, setShifts] = useState([]);
+const [shiftPresets, setShiftPresets] = useState([]);
 const [requests, setRequests] = useState([]);
 const [notifications, setNotifications] =
   useState([]);
@@ -485,6 +491,88 @@ authUID:
     return () => unsubscribe();
 
   }, [user]);
+
+
+// ==========================================================
+// SHIFT PRESETS
+// ==========================================================
+
+useEffect(() => {
+
+  if (!user) {
+    return;
+  }
+
+  const presetsQuery =
+    query(
+      collection(
+        db,
+        "shiftPresets"
+      ),
+      orderBy("department")
+    );
+
+  const unsubscribe =
+    onSnapshot(
+      presetsQuery,
+      (snapshot) => {
+
+        const loaded =
+          snapshot.docs.map(
+            (document) => {
+
+              const data =
+                document.data();
+
+              return {
+
+                id:
+                  document.id,
+
+                name:
+                  data.name || "",
+
+                department:
+                  data.department || "Bar",
+
+                start:
+                  data.start ?? 780,
+
+                end:
+                  data.end ?? 1320,
+
+                active:
+                  data.active !== false
+
+              };
+
+            }
+          );
+        console.log("LOADED SHIFT PRESETS:", loaded);
+        setShiftPresets(loaded);
+
+      },
+      (err) => {
+
+        console.error(
+          "Shift presets error:",
+          err
+        );
+
+        setError(
+          "Could not load shift presets."
+        );
+
+      }
+    );
+
+  return () => unsubscribe();
+
+}, [user]);
+
+
+
+
 
   // ==========================================================
 // REQUESTS
@@ -910,23 +998,35 @@ useEffect(() => {
   // ==========================================================
 
   async function saveShift({
-    employeeID,
-    date,
-    start,
-    end,
-    department,
-    departments
-  }) {
+  employeeID,
+  date,
+  dates,
+  start,
+  end,
+  department,
+  departments
+}) {
 
-    if (!employeeID) {
-      return;
-    }
+  if (!employeeID) {
+    return;
+  }
 
-    const id =
-      selectedShift?.id ||
-      crypto.randomUUID();
+  const shiftDates =
+    dates?.length
+      ? dates
+      : [date];
 
-    try {
+  const isEditing =
+    Boolean(selectedShift?.id);
+
+  try {
+
+    for (const shiftDate of shiftDates) {
+
+      const id =
+        isEditing
+          ? selectedShift.id
+          : crypto.randomUUID();
 
       await setDoc(
         doc(
@@ -940,20 +1040,20 @@ useEffect(() => {
 
           date:
             Timestamp.fromDate(
-              startOfDay(date)
+              startOfDay(shiftDate)
             ),
 
-          start,
+          start:
+            Number(start),
 
-          end,
+          end:
+            Number(end),
 
           department,
+
           departments:
-
             departments?.length
-
               ? departments
-
               : [department],
 
           updatedAt:
@@ -964,19 +1064,20 @@ useEffect(() => {
           merge: true
         }
       );
-
-      setShowEditor(false);
-      setSelectedShift(null);
-
-    } catch (err) {
-
-      console.error(err);
-
-      setError(
-        "Could not save shift."
-      );
     }
+
+    setShowEditor(false);
+    setSelectedShift(null);
+
+  } catch (err) {
+
+    console.error(err);
+
+    setError(
+      "Could not save shift."
+    );
   }
+}
 
 
   // ==========================================================
@@ -1014,6 +1115,119 @@ useEffect(() => {
       setError(
         "Could not delete shift."
       );
+    }
+  }
+
+
+    // ==========================================================
+  // SHIFT PRESETS
+  // ==========================================================
+
+  async function addPreset(preset) {
+
+    try {
+
+      await addDoc(
+        collection(
+          db,
+          "shiftPresets"
+        ),
+        {
+          name: preset.name,
+          department: preset.department,
+          start: preset.start,
+          end: preset.end,
+          active:
+            preset.active !== false,
+          updatedAt:
+            serverTimestamp()
+        }
+      );
+
+    } catch (err) {
+
+      console.error(err);
+
+      setError(
+        "Could not create shift preset."
+      );
+
+      throw err;
+    }
+  }
+
+
+  async function updatePreset(
+    presetID,
+    preset
+  ) {
+
+    try {
+
+      await updateDoc(
+        doc(
+          db,
+          "shiftPresets",
+          presetID
+        ),
+        {
+          name: preset.name,
+          department:
+            preset.department,
+          start: preset.start,
+          end: preset.end,
+          active:
+            preset.active !== false,
+          updatedAt:
+            serverTimestamp()
+        }
+      );
+
+    } catch (err) {
+
+      console.error(err);
+
+      setError(
+        "Could not update shift preset."
+      );
+
+      throw err;
+    }
+  }
+
+
+  async function deletePreset(
+    presetID
+  ) {
+
+    const confirmed =
+      window.confirm(
+        "Eliminare questo turno predefinito?"
+      );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+
+      await deleteDoc(
+        doc(
+          db,
+          "shiftPresets",
+          presetID
+        )
+      );
+
+    } catch (err) {
+
+      console.error(err);
+
+      setError(
+        "Could not delete shift preset."
+      );
+
+      throw err;
     }
   }
 
@@ -1912,6 +2126,23 @@ setShowAddEmployee(false);
   🔔 Notifiche
 </button>
 
+{isManager && (
+  <button
+    className={
+      activeTab === "shiftPresets"
+        ? "nav-button active"
+        : "nav-button"
+    }
+    onClick={() =>
+      setActiveTab(
+        "shiftPresets"
+      )
+    }
+  >
+    ⚙️ Turni predefiniti
+  </button>
+)}
+
       </nav>
 
 
@@ -2003,6 +2234,17 @@ setNewEmployeeEmail={
   />
 
 )}
+
+{activeTab === "shiftPresets" && isManager && (
+  <ShiftPresetsView
+    shiftPresets={shiftPresets}
+    onAddPreset={addPreset}
+    onUpdatePreset={updatePreset}
+    onDeletePreset={deletePreset}
+  />
+)}
+
+
 {activeTab === "notifications" && (
 
   <NotificationsView
@@ -2012,33 +2254,23 @@ setNewEmployeeEmail={
 )}
 
 
-      {/* SHIFT EDITOR */}
+{/* SHIFT EDITOR */}
 
-      {showEditor && (
-
- <ShiftEditor
-
-  key={`${selectedShift?.id || "new"}-${editorDate.getTime()}-${editorDepartment}`}
-
-  shift={selectedShift}
-
-  date={editorDate}
-
-  defaultDepartment={editorDepartment}
-
-  employees={employees}
-
-          onClose={() => {
-
-            setShowEditor(false);
-            setSelectedShift(null);
-
-          }}
-          onSave={saveShift}
-          onDelete={deleteShift}
-        />
-
-      )}
+{showEditor && (
+  <ShiftEditor
+    shift={selectedShift}
+    date={editorDate}
+    defaultDepartment={editorDepartment}
+    employees={employees}
+    shiftPresets={shiftPresets}
+    onClose={() => {
+      setShowEditor(false);
+      setSelectedShift(null);
+    }}
+    onSave={saveShift}
+    onDelete={deleteShift}
+  />
+)}
 
     </div>
   );
@@ -5509,6 +5741,462 @@ Scambia questo turno con un altro dipendente
   );
 }
 
+function ShiftPresetEditor({
+  preset,
+  onClose,
+  onSave
+}) {
+
+  const [name, setName] =
+    useState(
+      preset?.name || ""
+    );
+
+  const [department, setDepartment] =
+    useState(
+      preset?.department || "Bar"
+    );
+
+  const [start, setStart] =
+    useState(
+      preset?.start ?? 1020
+    );
+
+  const [end, setEnd] =
+    useState(
+      preset?.end ?? 150
+    );
+
+  function save() {
+
+    if (!name.trim()) {
+      alert("Inserisci il nome del turno.");
+      return;
+    }
+
+    onSave({
+      id: preset?.id,
+      name: name.trim(),
+      department,
+      start: Number(start),
+      end: Number(end),
+      active:
+        preset?.active !== false
+    });
+
+  }
+
+  return (
+    <div className="modal-overlay">
+
+      <div className="modal">
+
+        <div className="modal-header">
+
+          <h2>
+            {preset
+              ? "Modifica turno predefinito"
+              : "Nuovo turno predefinito"}
+          </h2>
+
+          <button
+            className="icon-button"
+            onClick={onClose}
+          >
+            ✕
+          </button>
+
+        </div>
+
+        <div className="form-group">
+
+          <label>
+            Nome turno
+          </label>
+
+          <input
+            type="text"
+            value={name}
+            onChange={(event) =>
+              setName(event.target.value)
+            }
+            placeholder="Es. Bar 1"
+          />
+
+        </div>
+
+        <div className="form-group">
+
+          <label>
+            Reparto
+          </label>
+
+          <select
+            value={department}
+            onChange={(event) =>
+              setDepartment(event.target.value)
+            }
+          >
+
+            <option value="Bar">
+              Bar
+            </option>
+
+            <option value="Sala">
+              Sala
+            </option>
+
+            <option value="Piattini">
+              Piattini
+            </option>
+
+            <option value="Preparazione/Ricevimento">
+              Preparazione/Ricevimento
+            </option>
+
+          </select>
+
+        </div>
+
+        <div className="form-row">
+
+          <div className="form-group">
+
+            <label>
+              Inizio
+            </label>
+
+            <select
+              value={start}
+              onChange={(event) =>
+                setStart(
+                  Number(event.target.value)
+                )
+              }
+            >
+
+              <TimeOptions />
+
+            </select>
+
+          </div>
+
+          <div className="form-group">
+
+            <label>
+              Fine
+            </label>
+
+            <select
+              value={end}
+              onChange={(event) =>
+                setEnd(
+                  Number(event.target.value)
+                )
+              }
+            >
+
+              <TimeOptions />
+
+            </select>
+
+          </div>
+
+        </div>
+
+        <div className="duration-box">
+
+          Durata:{" "}
+
+          <strong>
+            {durationText(
+              Number(start),
+              Number(end)
+            )}
+          </strong>
+
+        </div>
+
+        <div className="modal-actions">
+
+          <button
+            className="secondary-button"
+            onClick={onClose}
+          >
+            Annulla
+          </button>
+
+          <button
+            className="primary-button"
+            onClick={save}
+          >
+            Salva
+          </button>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}
+
+
+function ShiftPresetsView({
+  shiftPresets,
+  onAddPreset,
+  onUpdatePreset,
+  onDeletePreset
+}) {
+  const [showEditor, setShowEditor] =
+    useState(false);
+
+  const [editingPreset, setEditingPreset] =
+    useState(null);
+
+  function openAddPreset() {
+    setEditingPreset(null);
+    setShowEditor(true);
+  }
+
+  function openEditPreset(preset) {
+    setEditingPreset(preset);
+    setShowEditor(true);
+  }
+
+  async function removePreset(presetID) {
+    await onDeletePreset(presetID);
+  }
+
+  return (
+    <main className="preset-page">
+
+      {/* PAGE HEADER */}
+
+      <div className="preset-page-header">
+
+        <div className="preset-page-title">
+
+          <h1>
+            Turni predefiniti
+          </h1>
+
+          <p>
+            Gestisci gli orari predefiniti
+            per ogni reparto.
+          </p>
+
+        </div>
+
+        <button
+          className="primary-button preset-add-button"
+          onClick={openAddPreset}
+        >
+          + Aggiungi turno
+        </button>
+
+      </div>
+
+
+      {/* PRESET CARD */}
+
+      <section className="preset-card">
+
+        <div className="preset-card-header">
+
+          <div>
+
+            <h2>
+              Orari configurati
+            </h2>
+
+            <p>
+              Seleziona gli orari che vuoi usare
+              quando crei un nuovo turno.
+            </p>
+
+          </div>
+
+          <span className="preset-count">
+
+            {shiftPresets.length}{" "}
+
+            {shiftPresets.length === 1
+              ? "turno"
+              : "turni"}
+
+          </span>
+
+        </div>
+
+
+        {shiftPresets.length === 0 ? (
+
+          <div className="preset-empty">
+
+            <div className="preset-empty-icon">
+              ⚙️
+            </div>
+
+            <h3>
+              Nessun turno predefinito
+            </h3>
+
+            <p>
+              Crea il primo turno predefinito
+              per velocizzare la gestione del calendario.
+            </p>
+
+            <button
+              className="primary-button"
+              onClick={openAddPreset}
+            >
+              + Crea il primo turno
+            </button>
+
+          </div>
+
+        ) : (
+
+          <div className="preset-list">
+
+            {shiftPresets.map((preset) => (
+
+              <div
+                key={preset.id}
+                className="preset-row"
+              >
+
+                {/* PRESET INFO */}
+
+                <div className="preset-main">
+
+                  <div className="preset-title">
+                    {preset.name}
+                  </div>
+
+                  <div className="preset-department">
+                    Reparto:{" "}
+                    <span>
+                      {preset.department}
+                    </span>
+                  </div>
+
+                </div>
+
+
+                {/* TIME */}
+
+                <div className="preset-time">
+
+                  <div className="preset-hours">
+
+                    {minutesToTime(
+                      preset.start
+                    )}
+
+                    <span>
+                      →
+                    </span>
+
+                    {minutesToTime(
+                      preset.end
+                    )}
+
+                  </div>
+
+                  <div className="preset-duration">
+
+                    Durata:{" "}
+                    {durationText(
+                      preset.start,
+                      preset.end
+                    )}
+
+                  </div>
+
+                </div>
+
+
+                {/* ACTIONS */}
+
+                <div className="preset-actions">
+
+                  <button
+                    className="secondary-button"
+                    onClick={() =>
+                      openEditPreset(
+                        preset
+                      )
+                    }
+                  >
+                    Modifica
+                  </button>
+
+                  <button
+                    className="danger-button"
+                    onClick={() =>
+                      removePreset(
+                        preset.id
+                      )
+                    }
+                  >
+                    Elimina
+                  </button>
+
+                </div>
+
+              </div>
+
+            ))}
+
+          </div>
+
+        )}
+
+      </section>
+
+
+      {/* EDITOR */}
+
+      {showEditor && (
+
+        <ShiftPresetEditor
+          preset={editingPreset}
+
+          onClose={() => {
+            setShowEditor(false);
+            setEditingPreset(null);
+          }}
+
+          onSave={async (presetData) => {
+
+            if (presetData.id) {
+
+              await onUpdatePreset(
+                presetData.id,
+                presetData
+              );
+
+            } else {
+
+              await onAddPreset(
+                presetData
+              );
+
+            }
+
+            setShowEditor(false);
+            setEditingPreset(null);
+
+          }}
+        />
+
+      )}
+
+    </main>
+  );
+}
 
 function NotificationsView({
   notifications
@@ -5619,6 +6307,7 @@ function ShiftEditor({
   date,
   defaultDepartment,
   employees,
+  shiftPresets,
   onClose,
   onSave,
   onDelete
@@ -5631,12 +6320,24 @@ function ShiftEditor({
       ""
     );
 
+    
+
   const [selectedDate, setSelectedDate] =
-    useState(
-      formatDateInput(
-        shift?.date || date
-      )
-    );
+  useState(
+    formatDateInput(
+      shift?.date || date
+    )
+  );
+
+const [selectedDates, setSelectedDates] =
+  useState(
+    shift
+      ? [formatDateInput(shift.date || date)]
+      : [formatDateInput(date)]
+  );
+
+const [selectedPreset, setSelectedPreset] =
+  useState("");
 
   const [start, setStart] =
     useState(
@@ -5657,30 +6358,42 @@ function ShiftEditor({
 
   function save() {
 
-    const parsedDate =
-      new Date(
-        `${selectedDate}T00:00:00`
-      );
+  const datesToSave =
+    shift
+      ? [selectedDate]
+      : selectedDates;
 
-    onSave({
+  const parsedDates =
+    datesToSave.map(
+      (dateValue) =>
+        new Date(
+          `${dateValue}T00:00:00`
+        )
+    );
 
-      employeeID,
+  onSave({
 
-      date:
-        parsedDate,
+    employeeID,
 
-      start:
-        Number(start),
+    date:
+      parsedDates[0],
 
-      end:
-        Number(end),
+    dates:
+      parsedDates,
 
-      department: departments[0],
+    start:
+      Number(start),
 
-      departments
+    end:
+      Number(end),
 
-    });
-  }
+    department:
+      departments[0],
+
+    departments
+
+  });
+}
 
 
   return (
@@ -5746,24 +6459,167 @@ function ShiftEditor({
 
             </select>
 
-          </label>
+</label>
 
 
-          <label>
+{/* SHIFT PRESET */}
 
-            Data
+{!shift && (
+  <label>
 
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(event) =>
-                setSelectedDate(
-                  event.target.value
+    TURNO PREDEFINITO
+
+    <select
+      value={selectedPreset}
+      onChange={(event) => {
+
+        const presetId =
+          event.target.value;
+
+        setSelectedPreset(
+          presetId
+        );
+
+        const preset =
+          shiftPresets.find(
+            (item) =>
+              item.id === presetId
+          );
+
+        if (preset) {
+
+          setStart(
+            Number(preset.start)
+          );
+
+          setEnd(
+            Number(preset.end)
+          );
+
+          if (preset.department) {
+            setDepartments([
+              preset.department
+            ]);
+          }
+        }
+      }}
+    >
+
+      <option value="">
+        — Seleziona turno —
+      </option>
+
+      {shiftPresets.map(
+        (preset) => (
+
+          <option
+            value={preset.id}
+            key={preset.id}
+          >
+            {preset.name}
+            {" — "}
+            {minutesToTime(preset.start)}
+            {" → "}
+            {minutesToTime(preset.end)}
+          </option>
+
+        )
+      )}
+
+    </select>
+
+  </label>
+)}
+
+<label>
+
+  DATE
+
+  <input
+    type="date"
+    value={selectedDate}
+    onChange={(event) =>
+      setSelectedDate(
+        event.target.value
+      )
+    }
+  />
+
+</label>
+
+{!shift && (
+  <div className="form-group">
+
+    <button
+      type="button"
+      className="secondary-button"
+      onClick={() => {
+
+        if (!selectedDate) {
+          return;
+        }
+
+        if (
+          !selectedDates.includes(
+            selectedDate
+          )
+        ) {
+          setSelectedDates(
+            current => [
+              ...current,
+              selectedDate
+            ]
+          );
+        }
+      }}
+    >
+      ＋ Aggiungi data
+    </button>
+
+    <label style={{ marginTop: "12px" }}>
+      DATE SELEZIONATE
+    </label>
+
+    <div className="selected-dates">
+
+      {selectedDates.map(
+        (dateValue) => (
+
+          <div
+            key={dateValue}
+            className="selected-date"
+          >
+
+            <span>
+              {dateValue}
+            </span>
+
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedDates(
+                  current =>
+                    current.filter(
+                      date =>
+                        date !== dateValue
+                    )
                 )
               }
-            />
+            >
+              ×
+            </button>
 
-          </label>
+          </div>
+
+        )
+      )}
+
+    </div>
+
+  </div>
+)}
+
+
 
 
                     <label>

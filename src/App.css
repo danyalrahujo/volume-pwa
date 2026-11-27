@@ -182,3 +182,990 @@
     border-right-color: var(--border);
   }
 }
+
+/* ==========================================================
+   SHIFT PRESET EDITOR
+   ========================================================== */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  z-index: 9999;
+
+  padding: 20px;
+
+  box-sizing: border-box;
+}
+
+.modal {
+  width: min(100%, 520px);
+  max-width: 520px;
+
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+
+  background: white;
+
+  border-radius: 16px;
+
+  padding: 28px;
+
+  box-sizing: border-box;
+
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 16px;
+
+  margin-bottom: 28px;
+}
+
+.modal-header h2 {
+  margin: 0;
+
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.icon-button {
+  width: 44px;
+  height: 44px;
+
+  flex: 0 0 auto;
+
+  border: 1px solid #ddd;
+
+  background: white;
+
+  border-radius: 10px;
+
+  font-size: 22px;
+
+  cursor: pointer;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.form-group {
+  width: 100%;
+
+  margin-bottom: 20px;
+
+  box-sizing: border-box;
+}
+
+.form-group label {
+  display: block;
+
+  margin-bottom: 8px;
+
+  font-size: 15px;
+
+  font-weight: 600;
+}
+
+.form-group input,
+.form-group select {
+  display: block;
+
+  width: 100%;
+  max-width: 100%;
+
+  min-height: 44px;
+
+  box-sizing: border-box;
+
+  padding: 10px 12px;
+
+  border: 1px solid #ccc;
+
+  border-radius: 8px;
+
+  font-size: 16px;
+
+  background: white;
+}
+
+.form-group input:focus,
+.form-group select:focus {
+  outline: none;
+
+  border-color: #222;
+}
+
+.form-row {
+  display: grid;
+
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+
+  gap: 16px;
+
+  width: 100%;
+}
+
+.form-row .form-group {
+  min-width: 0;
+}
+
+.duration-box {
+  width: 100%;
+
+  margin: 20px 0;
+
+  padding: 16px;
+
+  box-sizing: border-box;
+
+  background: #f4f4f4;
+
+  border-radius: 10px;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: space-between;
+
+  gap: 12px;
+
+  font-size: 16px;
+}
+
+.modal-actions {
+  display: flex;
+
+  justify-content: flex-end;
+
+  gap: 12px;
+
+  margin-top: 24px;
+
+  width: 100%;
+}
+
+.modal-actions button {
+  min-height: 44px;
+
+  min-width: 110px;
+
+  padding: 10px 18px;
+
+  border-radius: 8px;
+
+  box-sizing: border-box;
+}
+
+
+/* ==========================================================
+   MOBILE
+   ========================================================== */
+
+@media (max-width: 600px) {
+
+  .modal-overlay {
+    align-items: flex-end;
+
+    padding: 0;
+  }
+
+  .modal {
+    width: 100%;
+    max-width: none;
+
+    max-height: 92vh;
+
+    border-radius:
+      18px 18px 0 0;
+
+    padding: 22px 18px;
+
+    box-sizing: border-box;
+  }
+
+  .modal-header {
+    margin-bottom: 22px;
+  }
+
+  .modal-header h2 {
+    font-size: 23px;
+  }
+
+  .icon-button {
+    width: 42px;
+    height: 42px;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+
+    gap: 0;
+  }
+
+  .form-group {
+    margin-bottom: 16px;
+  }
+
+  .form-group input,
+  .form-group select {
+    min-height: 46px;
+
+    font-size: 16px;
+  }
+
+  .duration-box {
+    margin: 18px 0;
+
+    padding: 14px;
+
+    font-size: 15px;
+  }
+
+  .modal-actions {
+    flex-direction: column-reverse;
+
+    gap: 10px;
+
+    margin-top: 20px;
+  }
+
+  .modal-actions button {
+    width: 100%;
+
+    min-height: 48px;
+  }
+}
+
+/* ==========================================================
+   SHIFT PRESETS - RESPONSIVE LAYOUT
+   ========================================================== */
+
+.section-content {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+
+/* ----------------------------------------------------------
+   PRESET LIST
+   ---------------------------------------------------------- */
+
+.preset-list {
+  width: 100%;
+}
+
+.preset-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 24px;
+
+  width: 100%;
+  box-sizing: border-box;
+
+  padding: 18px 0;
+
+  border-bottom: 1px solid #ddd;
+}
+
+.preset-info {
+  min-width: 0;
+}
+
+.preset-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.preset-department {
+  margin-top: 5px;
+
+  color: #666;
+
+  font-size: 14px;
+}
+
+.preset-time {
+  min-width: 145px;
+
+  text-align: center;
+
+  font-weight: 700;
+
+  white-space: nowrap;
+}
+
+.preset-duration {
+  margin-top: 4px;
+
+  color: #777;
+
+  font-size: 13px;
+
+  font-weight: 400;
+}
+
+.preset-actions {
+  display: flex;
+
+  gap: 8px;
+
+  flex-shrink: 0;
+}
+
+.preset-actions button {
+  white-space: nowrap;
+}
+
+
+/* ----------------------------------------------------------
+   TABLET / SMALL LAPTOP
+   ---------------------------------------------------------- */
+
+@media (max-width: 800px) {
+
+  .section-content {
+    width: 100%;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .preset-item {
+    grid-template-columns:
+      minmax(0, 1fr)
+      auto;
+
+    gap: 16px;
+  }
+
+  .preset-time {
+    min-width: 120px;
+  }
+
+  .preset-actions {
+    grid-column: 1 / -1;
+
+    justify-content: flex-start;
+  }
+}
+
+
+/* ----------------------------------------------------------
+   MOBILE
+   ---------------------------------------------------------- */
+
+@media (max-width: 600px) {
+
+  .section-content {
+    width: 100%;
+
+    max-width: none;
+
+    padding-left: 16px;
+    padding-right: 16px;
+
+    box-sizing: border-box;
+
+    overflow-x: hidden;
+  }
+
+
+  /* PAGE HEADER */
+
+  .section-heading {
+    display: flex;
+
+    flex-direction: column;
+
+    align-items: stretch;
+
+    gap: 18px;
+  }
+
+  .section-heading h1 {
+    font-size: 28px;
+
+    line-height: 1.15;
+  }
+
+  .section-heading p {
+    font-size: 15px;
+
+    line-height: 1.4;
+  }
+
+  .section-heading .primary-button {
+    width: 100%;
+
+    min-height: 48px;
+  }
+
+
+  /* PRESET LIST */
+
+  .preset-list {
+    width: 100%;
+  }
+
+  .preset-item {
+    display: flex;
+
+    flex-direction: column;
+
+    align-items: stretch;
+
+    gap: 14px;
+
+    padding: 18px 0;
+  }
+
+
+  .preset-info {
+    width: 100%;
+  }
+
+  .preset-name {
+    font-size: 17px;
+  }
+
+  .preset-department {
+    font-size: 14px;
+
+    margin-top: 4px;
+  }
+
+
+  /* TIME */
+
+  .preset-time {
+    width: 100%;
+
+    min-width: 0;
+
+    text-align: left;
+
+    font-size: 16px;
+  }
+
+  .preset-duration {
+    font-size: 13px;
+  }
+
+
+  /* BUTTONS */
+
+  .preset-actions {
+    display: grid;
+
+    grid-template-columns:
+      1fr 1fr;
+
+    width: 100%;
+
+    gap: 10px;
+  }
+
+  .preset-actions button {
+    width: 100%;
+
+    min-height: 46px;
+  }
+
+
+  /* CARD */
+
+  .section-card {
+    width: 100%;
+
+    box-sizing: border-box;
+
+    overflow: hidden;
+  }
+}
+
+
+/* ----------------------------------------------------------
+   VERY SMALL PHONES
+   ---------------------------------------------------------- */
+
+@media (max-width: 380px) {
+
+  .section-content {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .section-heading h1 {
+    font-size: 25px;
+  }
+
+  .preset-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+
+/* ==========================================================
+   SHIFT PRESETS PAGE â€” CLEAN FINAL DESIGN
+   ========================================================== */
+
+.preset-page {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 42px 36px 72px;
+  box-sizing: border-box;
+}
+
+/* HEADER */
+
+.preset-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 32px;
+  margin-bottom: 34px;
+}
+
+.preset-page-title {
+  min-width: 0;
+}
+
+.preset-page-title h1 {
+  margin: 0;
+  color: #111;
+  font-size: 34px;
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.preset-page-title p {
+  margin: 9px 0 0;
+  color: #777;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.preset-add-button {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+/* MAIN CARD */
+
+.preset-card {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+
+  background: #fff;
+  border: 1px solid #e7e7e7;
+  border-radius: 18px;
+  overflow: hidden;
+
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.045);
+}
+
+/* CARD HEADER */
+
+.preset-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+
+  padding: 25px 28px;
+
+  background: #fff;
+  border-bottom: 1px solid #ededed;
+}
+
+.preset-card-header h2 {
+  margin: 0;
+  color: #111;
+  font-size: 21px;
+  line-height: 1.2;
+  font-weight: 750;
+}
+
+.preset-card-header p {
+  margin: 7px 0 0;
+  color: #777;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.preset-count {
+  flex: 0 0 auto;
+  padding: 7px 13px;
+  border: 1px solid #e7e7e7;
+  border-radius: 999px;
+  background: #f7f7f7;
+  color: #666;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* LIST */
+
+.preset-list {
+  width: 100%;
+}
+
+/* ROW */
+
+.preset-row {
+  display: grid;
+  grid-template-columns:
+    minmax(260px, 1fr)
+    minmax(240px, 300px)
+    auto;
+
+  align-items: center;
+  gap: 30px;
+
+  min-height: 112px;
+  padding: 23px 28px;
+
+  box-sizing: border-box;
+  border-bottom: 1px solid #ededed;
+
+  transition:
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.preset-row:last-child {
+  border-bottom: none;
+}
+
+.preset-row:hover {
+  background: #fafafa;
+}
+
+/* INFO */
+
+.preset-main {
+  min-width: 0;
+}
+
+.preset-title {
+  color: #111;
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 750;
+}
+
+.preset-department {
+  margin-top: 7px;
+  color: #888;
+  font-size: 14px;
+}
+
+.preset-department span {
+  color: #555;
+  font-weight: 600;
+}
+
+/* TIME */
+
+.preset-time {
+  text-align: center;
+}
+
+.preset-hours {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+
+  color: #111;
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.preset-hours span {
+  color: #999;
+  font-weight: 500;
+}
+
+.preset-duration {
+  margin-top: 7px;
+  color: #888;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* ACTIONS */
+
+.preset-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.preset-actions button {
+  min-height: 42px;
+  min-width: 96px;
+}
+
+.preset-actions .danger-button {
+  color: #b42318;
+}
+
+/* EMPTY STATE */
+
+.preset-empty {
+  padding: 64px 28px;
+  text-align: center;
+}
+
+.preset-empty-icon {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 16px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border-radius: 50%;
+  background: #f4f4f4;
+  font-size: 22px;
+}
+
+.preset-empty h3 {
+  margin: 0;
+  color: #111;
+  font-size: 18px;
+}
+
+.preset-empty p {
+  max-width: 430px;
+  margin: 9px auto 22px;
+  color: #777;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* TABLET */
+
+@media (max-width: 850px) {
+  .preset-page {
+    padding: 30px 24px 55px;
+  }
+
+  .preset-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px 24px;
+  }
+
+  .preset-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+  .preset-page {
+    max-width: none;
+    padding: 24px 16px 45px;
+  }
+
+  .preset-page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    margin-bottom: 26px;
+  }
+
+  .preset-page-title h1 {
+    font-size: 28px;
+  }
+
+  .preset-page-title p {
+    font-size: 14px;
+  }
+
+  .preset-add-button {
+    width: 100%;
+  }
+
+  .preset-card-header {
+    align-items: flex-start;
+    padding: 20px;
+  }
+
+  .preset-card-header h2 {
+    font-size: 19px;
+  }
+
+  .preset-count {
+    display: none;
+  }
+
+  .preset-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    min-height: 0;
+    padding: 20px;
+  }
+
+  .preset-title {
+    font-size: 16px;
+  }
+
+  .preset-time {
+    text-align: left;
+  }
+
+  .preset-hours {
+    justify-content: flex-start;
+    font-size: 16px;
+  }
+
+  .preset-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .preset-actions button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+/* SMALL PHONES */
+
+@media (max-width: 420px) {
+  .preset-page {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .preset-card-header {
+    padding: 18px 16px;
+  }
+
+  .preset-row {
+    padding: 18px 16px;
+  }
+
+  .preset-hours {
+    font-size: 15px;
+  }
+}
+
+/* =========================================================
+   SHIFT PRESETS — MOBILE
+   ========================================================= */
+
+@media (max-width: 700px) {
+
+  main.preset-page {
+    padding: 28px 16px 48px !important;
+  }
+
+  main.preset-page .preset-page-header {
+    display: block !important;
+  }
+
+  main.preset-page .preset-page-header .primary-button {
+    width: 100% !important;
+    margin-top: 22px !important;
+  }
+
+  main.preset-page .preset-card {
+    border-radius: 18px !important;
+  }
+
+  main.preset-page .preset-card-header {
+    padding: 22px 20px !important;
+  }
+
+  main.preset-page .preset-card-header h2 {
+    font-size: 20px !important;
+  }
+
+  main.preset-page .preset-card-header p {
+    font-size: 14px !important;
+    line-height: 1.5 !important;
+  }
+
+  main.preset-page .preset-row {
+    display: block !important;
+    min-height: 0 !important;
+    padding: 22px 20px !important;
+  }
+
+  main.preset-page .preset-main {
+    margin-bottom: 16px !important;
+  }
+
+  main.preset-page .preset-title {
+    font-size: 17px !important;
+  }
+
+  main.preset-page .preset-department {
+    margin-top: 6px !important;
+  }
+
+  main.preset-page .preset-time {
+    margin-bottom: 18px !important;
+  }
+
+  main.preset-page .preset-hours {
+    justify-content: flex-start !important;
+    font-size: 17px !important;
+  }
+
+  main.preset-page .preset-duration {
+    margin-top: 5px !important;
+    font-size: 13px !important;
+  }
+
+  main.preset-page .preset-actions {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    width: 100% !important;
+    gap: 10px !important;
+  }
+
+  main.preset-page .preset-actions button {
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 11px 12px !important;
+  }
+}
