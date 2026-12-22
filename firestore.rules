@@ -1,0 +1,131 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isManager() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager';
+    }
+
+    function validTime(value) {
+      return value is int && value >= 0 && value < 1440;
+    }
+
+    function validShift(data) {
+      return data.keys().hasAll([
+          'employeeID', 'date', 'start', 'end', 'department', 'departments'
+        ])
+        && data.employeeID is string
+        && data.employeeID.size() > 0
+        && data.date is timestamp
+        && validTime(data.start)
+        && validTime(data.end)
+        && data.department is string
+        && data.department.size() > 0
+        && data.departments is list
+        && data.departments.size() >= 1
+        && data.departments.size() <= 10;
+    }
+
+    function validPreset(data) {
+      return data.keys().hasAll(['name', 'department', 'start', 'end', 'active'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 100
+        && data.department is string
+        && data.department.size() > 0
+        && validTime(data.start)
+        && validTime(data.end)
+        && data.active is bool;
+    }
+
+    // Profiles. Users can read their own profile; managers can read profiles
+    // when reviewing requests. Only managers/admin tooling may change roles.
+    match /users/{userId} {
+      allow get: if signedIn()
+        && (request.auth.uid == userId || isManager());
+      allow list: if isManager();
+      allow create, update, delete: if isManager();
+
+      match /pushTokens/{tokenId} {
+        allow read, delete: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 0
+          && request.resource.data.token.size() < 4096;
+      }
+    }
+
+    match /employees/{employeeId} {
+      allow read: if signedIn();
+      allow create, delete: if isManager();
+      allow update: if isManager()
+        // One-time self-link: an employee may attach their own Auth UID to
+        // the timetable record that already carries their email address.
+        // They cannot change any other field.
+        || (
+          signedIn()
+          && 'email' in request.auth.token
+          && resource.data.email is string
+          && resource.data.email.lower() == request.auth.token.email.lower()
+          && (!('authUID' in resource.data) || resource.data.authUID == null)
+          && request.resource.data.authUID == request.auth.uid
+          && request.resource.data.diff(resource.data)
+               .affectedKeys().hasOnly(['authUID', 'updatedAt'])
+        );
+    }
+
+    match /shifts/{shiftId} {
+      allow read: if signedIn();
+      allow create, update: if isManager() && validShift(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    match /shiftPresets/{presetId} {
+      allow read: if signedIn();
+      allow create, update: if isManager() && validPreset(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    match /requests/{requestId} {
+      allow get, list: if isManager()
+        || (signedIn() && resource.data.employeeID == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.employeeID == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.type in ['Day Off', 'Shift Change', 'Shift Swap']
+        && request.resource.data.shiftID is string
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 1000;
+      allow update: if isManager()
+        && request.resource.data.status in ['pending', 'approvato', 'rejected'];
+      allow delete: if isManager();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if signedIn();
+      allow create: if isManager()
+        && request.resource.data.title is string
+        && request.resource.data.message is string;
+      allow update, delete: if false;
+    }
+
+    // Publications are created by a manager and processed by the Admin SDK
+    // script, which bypasses these rules. Clients never need to read them.
+    match /publications/{publicationId} {
+      allow create: if isManager()
+        && request.resource.data.pushStatus == 'pending';
+      allow read, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

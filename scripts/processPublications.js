@@ -33,7 +33,10 @@ function formatPublicationPeriod(type) {
 }
 
 async function getEmployeeTokens() {
-  const usersSnapshot = await db.collection("users").get();
+  const usersSnapshot = await db
+    .collection("users")
+    .where("role", "==", "employee")
+    .get();
 
   const tokens = [];
 
@@ -68,15 +71,10 @@ async function processPublications() {
   try {
     const publicationsSnapshot = await db
       .collection("publications")
+      .where("pushStatus", "==", "pending")
       .get();
 
-    const newPublications = publicationsSnapshot.docs.filter(
-  (publicationDoc) => {
-    const data = publicationDoc.data();
-
-    return data.pushStatus === "pending";
-  }
-);
+    const newPublications = publicationsSnapshot.docs;
 
     if (newPublications.length === 0) {
       console.log("No new publications to process.");
@@ -105,25 +103,54 @@ async function processPublications() {
         publication.type
       );
 
-      const response = await messaging.sendEachForMulticast({
-        tokens: employeeTokens.map((item) => item.token),
+      let successCount = 0;
+      let failureCount = 0;
 
-        notification: {
-          title: "Timetable Published",
-          body: `The timetable for ${periodText} is now available.`
-        },
+      // FCM multicast accepts at most 500 tokens per call.
+      for (let index = 0; index < employeeTokens.length; index += 500) {
+        const chunk = employeeTokens.slice(index, index + 500);
+        const response = await messaging.sendEachForMulticast({
+          tokens: chunk.map((item) => item.token),
+          notification: {
+            title: "Timetable Published",
+            body: `The timetable for ${periodText} is now available.`
+          },
+          data: {
+            type: "timetable_published",
+            publicationID: publicationDoc.id,
+            url: "https://danyalrahujo.github.io/volume-pwa/"
+          }
+        });
 
-        data: {
-          type: "timetable_published",
-          publicationID: publicationDoc.id,
-          url: "https://danyalrahujo.github.io/volume-pwa/"
-        }
-      });
+        successCount += response.successCount;
+        failureCount += response.failureCount;
+
+        // Remove tokens FCM says are no longer registered, so future
+        // publications do not keep retrying dead devices.
+        await Promise.all(
+          response.responses.map(async (result, resultIndex) => {
+            const code = result.error?.code || "";
+            if (
+              !result.success &&
+              (code.includes("registration-token-not-registered") ||
+                code.includes("invalid-registration-token"))
+            ) {
+              const stale = chunk[resultIndex];
+              await db
+                .collection("users")
+                .doc(stale.userID)
+                .collection("pushTokens")
+                .doc(stale.tokenID)
+                .delete()
+                .catch(() => {});
+            }
+          })
+        );
+      }
 
       console.log(
         `Publication ${publicationDoc.id}: ` +
-        `${response.successCount} sent, ` +
-        `${response.failureCount} failed.`
+        `${successCount} sent, ${failureCount} failed.`
       );
 
       await publicationDoc.ref.update({

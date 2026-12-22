@@ -2,7 +2,7 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getMessaging } from "firebase/messaging";
+import { getMessaging, isSupported } from "firebase/messaging";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDyijHPMZIIGkgfxnaDydwF-CHYBYj_v94",
@@ -17,4 +17,8 @@ const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const messaging = getMessaging(app);
+// Messaging is not available in every browser (notably some iOS Safari
+// contexts). Resolve to null there instead of throwing during app startup.
+export const messagingPromise = isSupported()
+  .then((supported) => (supported ? getMessaging(app) : null))
+  .catch(() => null);
