@@ -1,13 +1,11 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import './App.css'
-
+import "./App.css";
 import {
   addDoc,
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -15,91 +13,28 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-  where
+  where,
+  writeBatch
 } from "firebase/firestore";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { auth, db, messaging } from "./firebase";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { auth, db, messagingPromise } from "./firebase";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut
 } from "firebase/auth";
 import { getToken } from "firebase/messaging";
-import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
-// ============================================================
-// HELPERS
-// ============================================================
+import {
+  durationText,
+  formatDateInput,
+  formatHours,
+  minutesToTime,
+  sameDay,
+  shiftsOverlap,
+  startOfDay
+} from "./lib/time.js";
 
-function sameDay(a, b) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function startOfDay(date) {
-  const result = new Date(date);
-  result.setHours(0, 0, 0, 0);
-  return result;
-}
-
-function minutesToTime(minutes) {
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-
-  return `${String(hour).padStart(2, "0")}:${String(
-    minute
-  ).padStart(2, "0")}`;
-}
-
-function durationMinutes(start, end) {
-  const difference = end - start;
-
-  return difference > 0
-    ? difference
-    : difference + 1440;
-}
-
-function durationText(start, end) {
-  const minutes = durationMinutes(start, end);
-
-  const hours = Math.floor(minutes / 60);
-  const remaining = minutes % 60;
-
-  if (remaining === 0) {
-    return `${hours} h`;
-  }
-
-  return `${hours} h ${remaining} min`;
-}
-
-function formatHours(minutes) {
-  const hours = Math.floor(minutes / 60);
-  const remaining = minutes % 60;
-
-  if (remaining === 0) {
-    return `${hours} h`;
-  }
-
-  return `${hours} h ${remaining} min`;
-}
-
-function formatDateInput(date) {
-  const year = date.getFullYear();
-
-  const month = String(
-    date.getMonth() + 1
-  ).padStart(2, "0");
-
-  const day = String(
-    date.getDate()
-  ).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
 function isManagerProfile(profile) {
   return profile?.role === "manager";
 }
@@ -136,6 +71,7 @@ const [notifications, setNotifications] =
 
   const [activeTab, setActiveTab] =
     useState("timetable");
+  const employeeLinkAttemptRef = useRef("");
     useEffect(() => {
   const handleServiceWorkerMessage = (event) => {
     if (event.data?.type === "VOLUME_NOTIFICATION_OPEN") {
@@ -190,8 +126,14 @@ const [notifications, setNotifications] =
   useState("");
     async function enablePushNotifications() {
     try {
-      if (!("Notification" in window)) {
-        console.log("Notifications are not supported.");
+      if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+        setError("Le notifiche non sono supportate su questo dispositivo.");
+        return;
+      }
+
+      const messaging = await messagingPromise;
+      if (!messaging) {
+        setError("Le notifiche non sono supportate su questo browser.");
         return;
       }
 
@@ -199,51 +141,51 @@ const [notifications, setNotifications] =
         await Notification.requestPermission();
 
       if (permission !== "granted") {
-        console.log("Notification permission not granted.");
+        setError("Permesso per le notifiche non concesso.");
         return;
       }
 
       const registration = await navigator.serviceWorker.register(
-  "/volume-pwa/firebase-messaging-sw.js"
-);
+        `${import.meta.env.BASE_URL}firebase-messaging-sw.js`
+      );
 
-const token = await getToken(messaging, {
-  vapidKey: "BNubueUytLgOiGi5nKi9X7cnpv-GwgQGAHoVjTFc-O_pTrMXz7tms67L5GkzXlAbPwBfBegnDvQ6xCAzrIaHeO4",
-  serviceWorkerRegistration: registration
-});
+      const token = await getToken(messaging, {
+        vapidKey: "BNubueUytLgOiGi5nKi9X7cnpv-GwgQGAHoVjTFc-O_pTrMXz7tms67L5GkzXlAbPwBfBegnDvQ6xCAzrIaHeO4",
+        serviceWorkerRegistration: registration
+      });
 
       if (!token) {
-        console.log("Could not get FCM token.");
+        setError("Impossibile attivare le notifiche su questo dispositivo.");
         return;
       }
 
-await setDoc(
-  doc(
-    db,
-    "users",
-    user.uid,
-    "pushTokens",
-    encodeURIComponent(token)
-  ),
-  {
-    token,
-    platform: "web",
-    userAgent: navigator.userAgent,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  },
-  {
-    merge: true
-  }
-);
+      await setDoc(
+        doc(
+          db,
+          "users",
+          user.uid,
+          "pushTokens",
+          encodeURIComponent(token)
+        ),
+        {
+          token,
+          platform: "web",
+          userAgent: navigator.userAgent,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        },
+        {
+          merge: true
+        }
+      );
 
-console.log("FCM token saved successfully.");
-
+      setError("");
     } catch (error) {
       console.error(
         "Push notification setup error:",
         error
       );
+      setError("Impossibile attivare le notifiche. Riprova.");
     }
   }
 
@@ -252,94 +194,58 @@ console.log("FCM token saved successfully.");
   // ==========================================================
 
   useEffect(() => {
+    let unsubscribeProfile = null;
 
-    const unsubscribe =
-      onAuthStateChanged(
-        auth,
-        (currentUser) => {
-
-          setUser(currentUser);
-
-          if (!currentUser) {
-
-            setProfile(null);
-            setEmployees([]);
-            setShifts([]);
-            setLoading(false);
-
-            return;
-          }
-
-          setLoading(true);
-
-          const profileRef =
-            doc(
-              db,
-              "users",
-              currentUser.uid
-            );
-
-          const unsubscribeProfile =
-            onSnapshot(
-              profileRef,
-              (snapshot) => {
-
-                if (snapshot.exists()) {
-
-                  setProfile(
-                    snapshot.data()
-                  );
-
-                  setError("");
-
-                } else {
-
-                  setProfile(null);
-
-                  setError(
-                    "Your VOLUME profile was not found."
-                  );
-                }
-
-                setLoading(false);
-              },
-              (err) => {
-
-                console.error(
-                  "Profile error:",
-                  err
-                );
-
-                setError(
-                  "Could not load your VOLUME profile."
-                );
-
-                setLoading(false);
-              }
-            );
-
-          // Store the profile listener so it can be
-          // cleaned up when the authenticated user changes.
-          window.__volumeProfileUnsubscribe =
-            unsubscribeProfile;
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (currentUser) => {
+        if (unsubscribeProfile) {
+          unsubscribeProfile();
+          unsubscribeProfile = null;
         }
-      );
+
+        setUser(currentUser);
+
+        if (!currentUser) {
+          setProfile(null);
+          setEmployees([]);
+          setShifts([]);
+          setShiftPresets([]);
+          setRequests([]);
+          setNotifications([]);
+          setLoading(false);
+          return;
+        }
+
+        setLoading(true);
+
+        unsubscribeProfile = onSnapshot(
+          doc(db, "users", currentUser.uid),
+          (snapshot) => {
+            if (snapshot.exists()) {
+              setProfile(snapshot.data());
+              setError("");
+            } else {
+              setProfile(null);
+              setError("Your VOLUME profile was not found.");
+            }
+            setLoading(false);
+          },
+          (err) => {
+            console.error("Profile error:", err);
+            setError("Could not load your VOLUME profile.");
+            setLoading(false);
+          }
+        );
+      }
+    );
 
     return () => {
-
       unsubscribe();
-
-      if (
-        window.__volumeProfileUnsubscribe
-      ) {
-
-        window.__volumeProfileUnsubscribe();
-
-        window.__volumeProfileUnsubscribe =
-          null;
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
       }
     };
-
   }, []);
 
 
@@ -409,6 +315,42 @@ authUID:
     return () => unsubscribe();
 
   }, [user]);
+
+
+  // Link a signed-in employee to their timetable record by email, once.
+  // Firestore Rules only allow this single-field self-link update.
+  useEffect(() => {
+    if (!user || !profile || isManagerProfile(profile)) {
+      return;
+    }
+    if (employees.some((employee) => employee.authUID === user.uid)) {
+      return;
+    }
+    const email = user.email?.trim().toLowerCase();
+    if (!email) {
+      return;
+    }
+    const candidate = employees.find(
+      (employee) =>
+        !employee.authUID &&
+        employee.email?.trim().toLowerCase() === email
+    );
+    if (!candidate) {
+      return;
+    }
+    const attemptKey = `${user.uid}:${candidate.id}`;
+    if (employeeLinkAttemptRef.current === attemptKey) {
+      return;
+    }
+    employeeLinkAttemptRef.current = attemptKey;
+
+    updateDoc(doc(db, "employees", candidate.id), {
+      authUID: user.uid,
+      updatedAt: serverTimestamp()
+    }).catch((err) => {
+      console.error("Could not link employee profile:", err);
+    });
+  }, [user, profile, employees]);
 
 
   // ==========================================================
@@ -548,7 +490,6 @@ useEffect(() => {
 
             }
           );
-        console.log("LOADED SHIFT PRESETS:", loaded);
         setShiftPresets(loaded);
 
       },
@@ -1006,79 +947,97 @@ useEffect(() => {
   department,
   departments
 }) {
-
-  if (!employeeID) {
+  if (!isManagerProfile(profile)) {
+    setError("Solo un manager può modificare i turni.");
     return;
   }
 
-  const shiftDates =
-    dates?.length
-      ? dates
-      : [date];
+  const startMinutes = Number(start);
+  const endMinutes = Number(end);
+  const cleanDepartments = departments?.length
+    ? departments
+    : department
+      ? [department]
+      : [];
 
-  const isEditing =
-    Boolean(selectedShift?.id);
+  if (
+    !employeeID ||
+    !Number.isInteger(startMinutes) ||
+    !Number.isInteger(endMinutes) ||
+    startMinutes < 0 ||
+    startMinutes >= 1440 ||
+    endMinutes < 0 ||
+    endMinutes >= 1440 ||
+    cleanDepartments.length === 0
+  ) {
+    setError("Controlla dipendente, orario e dipartimento del turno.");
+    return;
+  }
+
+  const requestedDates = dates?.length ? dates : [date];
+  const uniqueDates = [
+    ...new Map(
+      requestedDates
+        .filter((shiftDate) => shiftDate && !Number.isNaN(shiftDate.getTime()))
+        .map((shiftDate) => [formatDateInput(shiftDate), startOfDay(shiftDate)])
+    ).values()
+  ];
+
+  if (uniqueDates.length === 0) {
+    setError("Seleziona almeno una data valida.");
+    return;
+  }
+
+  const hasOverlap = shifts.some(
+    (shift) =>
+      shift.employeeID === employeeID &&
+      shift.id !== selectedShift?.id &&
+      uniqueDates.some((shiftDate) =>
+        shiftsOverlap(
+          { date: shiftDate, start: startMinutes, end: endMinutes },
+          shift
+        )
+      )
+  );
+
+  if (hasOverlap) {
+    setError(
+      "Questo dipendente ha già un turno che si sovrappone all'orario selezionato."
+    );
+    return;
+  }
+
+  const isEditing = Boolean(selectedShift?.id);
 
   try {
+    const batch = writeBatch(db);
 
-    for (const shiftDate of shiftDates) {
-
-      const id =
-        isEditing
-          ? selectedShift.id
-          : crypto.randomUUID();
-
-      await setDoc(
-        doc(
-          db,
-          "shifts",
-          id
-        ),
+    for (const shiftDate of uniqueDates) {
+      const id = isEditing ? selectedShift.id : crypto.randomUUID();
+      batch.set(
+        doc(db, "shifts", id),
         {
-
           employeeID,
-
-          date:
-            Timestamp.fromDate(
-              startOfDay(shiftDate)
-            ),
-
-          start:
-            Number(start),
-
-          end:
-            Number(end),
-
-          department,
-
-          departments:
-            departments?.length
-              ? departments
-              : [department],
-
-          updatedAt:
-            serverTimestamp()
-
+          date: Timestamp.fromDate(shiftDate),
+          start: startMinutes,
+          end: endMinutes,
+          department: cleanDepartments[0],
+          departments: cleanDepartments,
+          updatedAt: serverTimestamp()
         },
-        {
-          merge: true
-        }
+        { merge: true }
       );
     }
 
+    await batch.commit();
+    setError("");
     setShowEditor(false);
     setSelectedShift(null);
-
   } catch (err) {
-
     console.error(err);
-
-    setError(
-      "Could not save shift."
-    );
+    setError("Could not save shift.");
   }
 }
-
 
   // ==========================================================
   // DELETE SHIFT
@@ -1254,43 +1213,13 @@ async function createDayOffRequest({
     // Prevent duplicate pending requests
     // -------------------------------------------------------
 
-    const existingRequestsSnapshot =
-      await new Promise(
-        (resolve, reject) => {
-
-          const unsubscribe =
-            onSnapshot(
-              query(
-                collection(
-                  db,
-                  "requests"
-                ),
-                where(
-                  "employeeID",
-                  "==",
-                  user.uid
-                ),
-                where(
-                  "status",
-                  "==",
-                  "pending"
-                )
-              ),
-              (snapshot) => {
-
-                unsubscribe();
-
-                resolve(snapshot);
-              },
-              (error) => {
-
-                unsubscribe();
-
-                reject(error);
-              }
-            );
-        }
-      );
+    const existingRequestsSnapshot = await getDocs(
+      query(
+        collection(db, "requests"),
+        where("employeeID", "==", user.uid),
+        where("status", "==", "pending")
+      )
+    );
 
     const duplicateRequest =
       existingRequestsSnapshot.docs.some(
@@ -1387,9 +1316,6 @@ replacementShiftID:
     ? swapShiftID
     : null,
 
-reason:
-  reason.trim(),
-
         status:
           "pending",
 
@@ -1422,273 +1348,166 @@ async function approveRequest(
   request,
   managerComment = ""
 ) {
-
-  if (!isManagerProfile(profile)) {
-    return;
-  }
-
-  if (
-    request.status !==
-    "pending"
-  ) {
+  if (!isManagerProfile(profile) || request.status !== "pending") {
     return;
   }
 
   try {
+    const userProfileSnapshot = await getDoc(
+      doc(db, "users", request.employeeID)
+    );
+    const requesterProfile = userProfileSnapshot.data() || {};
+    const requesterEmail = requesterProfile.email?.trim().toLowerCase();
+    const requesterName = requesterProfile.name?.trim().toLowerCase();
 
-    // -------------------------------------------------------
-    // Find the timetable employee.
-    //
-    // Existing employee documents currently use UUIDs while
-    // requests use Firebase Auth UIDs, so for now we match
-    // the employee name from /users to /employees.
-    // -------------------------------------------------------
+    let timetableEmployee = employees.find(
+      (employee) => employee.authUID === request.employeeID
+    );
 
-    const userProfileSnapshot =
-      await new Promise(
-        (resolve, reject) => {
-
-          const unsubscribe =
-            onSnapshot(
-              doc(
-                db,
-                "users",
-                request.employeeID
-              ),
-              (snapshot) => {
-
-                unsubscribe();
-
-                resolve(snapshot);
-              },
-              (error) => {
-
-                unsubscribe();
-
-                reject(error);
-              }
-            );
-        }
-      );
-
-    const employeeName =
-      userProfileSnapshot.data()
-        ?.name
-        ?.trim()
-        ?.toLowerCase();
-
-    if (!employeeName) {
-
-      throw new Error(
-        "Employee profile not found."
+    if (!timetableEmployee && requesterEmail) {
+      timetableEmployee = employees.find(
+        (employee) =>
+          employee.email?.trim().toLowerCase() === requesterEmail
       );
     }
 
-    const timetableEmployee =
-  employees.find(
-    (employee) =>
-      employee.authUID ===
-      request.employeeID
-  );
+    if (!timetableEmployee && requesterName) {
+      const nameMatches = employees.filter(
+        (employee) =>
+          employee.name?.trim().toLowerCase() === requesterName
+      );
+      // Only use the legacy name match when it is unambiguous.
+      if (nameMatches.length === 1) {
+        timetableEmployee = nameMatches[0];
+      }
+    }
 
     if (!timetableEmployee) {
-
       throw new Error(
-  "Could not find this employee in the timetable."
-);
+        "Could not find this employee in the timetable. " +
+        "Link the employee record to their login email first."
+      );
     }
 
+    const batch = writeBatch(db);
 
-    // -------------------------------------------------------
-    // DAY OFF
-    // -------------------------------------------------------
-
-   if (request.type === "Day Off") {
-
-  if (request.shiftID) {
-
-    await deleteDoc(
-      doc(
-        db,
-        "shifts",
-        request.shiftID
-      )
-    );
-
-  } else if (request.requestedDate) {
-
-    const matchingShifts =
-      shifts.filter(
-        (shift) =>
-          shift.employeeID ===
-            timetableEmployee.id &&
-          sameDay(
-            shift.date,
-            request.requestedDate
+    if (request.type === "Day Off") {
+      if (request.shiftID) {
+        batch.delete(doc(db, "shifts", request.shiftID));
+      } else if (request.requestedDate) {
+        shifts
+          .filter(
+            (shift) =>
+              shift.employeeID === timetableEmployee.id &&
+              sameDay(shift.date, request.requestedDate)
           )
+          .forEach((shift) => batch.delete(doc(db, "shifts", shift.id)));
+      }
+    } else if (request.type === "Shift Change") {
+      if (
+        !request.shiftID ||
+        request.proposedStart === null ||
+        request.proposedEnd === null
+      ) {
+        throw new Error(
+          "La richiesta di modifica del turno è un turno mancante o un orario richiesto."
+        );
+      }
+
+      const originalShift = shifts.find(
+        (shift) => shift.id === request.shiftID
+      );
+      if (
+        originalShift &&
+        shifts.some(
+          (shift) =>
+            shift.id !== originalShift.id &&
+            shift.employeeID === originalShift.employeeID &&
+            shiftsOverlap(
+              {
+                date: originalShift.date,
+                start: request.proposedStart,
+                end: request.proposedEnd
+              },
+              shift
+            )
+        )
+      ) {
+        throw new Error(
+          "Il nuovo orario si sovrappone a un altro turno di questo dipendente."
+        );
+      }
+
+      batch.update(doc(db, "shifts", request.shiftID), {
+        start: request.proposedStart,
+        end: request.proposedEnd,
+        updatedAt: serverTimestamp()
+      });
+    } else if (request.type === "Shift Swap") {
+      if (!request.shiftID || !request.replacementShiftID) {
+        throw new Error("Alla richiesta Shift Swap manca uno dei turni.");
+      }
+
+      const requestedShift = shifts.find(
+        (shift) => shift.id === request.shiftID
+      );
+      const replacementShift = shifts.find(
+        (shift) => shift.id === request.replacementShiftID
       );
 
-    await Promise.all(
-      matchingShifts.map(
-        (shift) =>
-          deleteDoc(
-            doc(
-              db,
-              "shifts",
-              shift.id
-            )
-          )
-      )
-    );
-  }
-}
+      if (!requestedShift || !replacementShift) {
+        throw new Error(
+          "Uno dei turni in questo scambio non può essere trovato."
+        );
+      }
 
-// -------------------------------------------------------
-// SHIFT CHANGE
-// -------------------------------------------------------
+      const swapCreatesOverlap = [
+        { shift: requestedShift, newEmployeeID: replacementShift.employeeID },
+        { shift: replacementShift, newEmployeeID: requestedShift.employeeID }
+      ].some(({ shift, newEmployeeID }) =>
+        shifts.some(
+          (other) =>
+            other.id !== requestedShift.id &&
+            other.id !== replacementShift.id &&
+            other.employeeID === newEmployeeID &&
+            shiftsOverlap(shift, other)
+        )
+      );
 
-if (request.type === "Shift Change") {
+      if (swapCreatesOverlap) {
+        throw new Error(
+          "Questo scambio creerebbe turni sovrapposti per uno dei dipendenti."
+        );
+      }
 
-  if (
-    !request.shiftID ||
-    request.proposedStart === null ||
-    request.proposedEnd === null
-  ) {
-    throw new Error(
-      "La richiesta di modifica del turno è un turno mancante o un orario richiesto."
-    );
-  }
-
-  await updateDoc(
-    doc(
-      db,
-      "shifts",
-      request.shiftID
-    ),
-    {
-      start:
-        request.proposedStart,
-
-      end:
-        request.proposedEnd,
-
-      updatedAt:
-        serverTimestamp()
+      batch.update(doc(db, "shifts", request.shiftID), {
+        employeeID: replacementShift.employeeID,
+        updatedAt: serverTimestamp()
+      });
+      batch.update(doc(db, "shifts", request.replacementShiftID), {
+        employeeID: requestedShift.employeeID,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      throw new Error(`Tipo di richiesta non supportato: ${request.type}`);
     }
-  );
-}
 
-
-// -------------------------------------------------------
-// SHIFT SWAP
-// -------------------------------------------------------
-
-if (request.type === "Shift Swap") {
-
-  if (
-    !request.shiftID ||
-    !request.replacementShiftID
-  ) {
-    throw new Error(
-      "Alla richiesta Shift Swap manca uno dei turni."
-    );
-  }
-
-  const requestedShift =
-    shifts.find(
-      (shift) =>
-        shift.id === request.shiftID
-    );
-
-  const replacementShift =
-    shifts.find(
-      (shift) =>
-        shift.id === request.replacementShiftID
-    );
-
-  if (!requestedShift || !replacementShift) {
-    throw new Error(
-      "Uno dei turni in questo scambio non può essere trovato."
-    );
-  }
-
-  await updateDoc(
-    doc(
-      db,
-      "shifts",
-      request.shiftID
-    ),
-    {
-      employeeID:
-        replacementShift.employeeID,
-
-      updatedAt:
-        serverTimestamp()
-    }
-  );
-
-  await updateDoc(
-    doc(
-      db,
-      "shifts",
-      request.replacementShiftID
-    ),
-    {
-      employeeID:
-        requestedShift.employeeID,
-
-      updatedAt:
-        serverTimestamp()
-    }
-  );
-}
-
-
-
-    // -------------------------------------------------------
-    // APPROVE REQUEST
-    // -------------------------------------------------------
-
-    const cleanComment =
-      managerComment.trim();
-
+    const cleanComment = managerComment.trim();
     const updateData = {
-
-      status:
-        "approvato",
-
-      reviewedAt:
-        serverTimestamp()
-
+      status: "approvato",
+      reviewedAt: serverTimestamp()
     };
-
     if (cleanComment) {
-
-      updateData.managerComment =
-        cleanComment;
+      updateData.managerComment = cleanComment;
     }
+    batch.update(doc(db, "requests", request.id), updateData);
 
-    await updateDoc(
-      doc(
-        db,
-        "requests",
-        request.id
-      ),
-      updateData
-    );
-
+    // Shift changes and the approval itself now succeed or fail together.
+    await batch.commit();
+    setError("");
   } catch (err) {
-
-    console.error(
-      "Approve request error:",
-      err
-    );
-
-    setError(
-      err.message ||
-      "Could not approve request."
-    );
-
+    console.error("Approve request error:", err);
+    setError(err.message || "Could not approve request.");
     throw err;
   }
 }
@@ -1764,54 +1583,47 @@ async function rejectRequest(
   // ==========================================================
 
   async function addEmployee() {
+    if (!isManagerProfile(profile)) {
+      setError("Solo un manager può aggiungere dipendenti.");
+      return;
+    }
 
-    const cleanName =
-  newEmployeeName.trim();
+    const cleanName = newEmployeeName.trim();
+    const cleanEmail = newEmployeeEmail.trim().toLowerCase();
 
-const cleanEmail =
-  newEmployeeEmail.trim();
+    if (!cleanName || !cleanEmail) {
+      return;
+    }
 
-if (!cleanName || !cleanEmail) {
-  return;
-}
+    const duplicate = employees.some(
+      (employee) =>
+        employee.email?.trim().toLowerCase() === cleanEmail
+    );
+    if (duplicate) {
+      setError("Esiste già un dipendente con questa email.");
+      return;
+    }
 
     try {
+      const id = crypto.randomUUID();
+      await setDoc(doc(db, "employees", id), {
+        name: cleanName,
+        email: cleanEmail,
+        // Filled in automatically when the employee first signs in with
+        // this email address (see the self-link effect and Firestore Rules).
+        authUID: null,
+        createdAt: serverTimestamp()
+      });
 
-      const id =
-        crypto.randomUUID();
-
-      await setDoc(
-        doc(
-          db,
-          "employees",
-          id
-        ),
-        {
-  name:
-    cleanName,
-
-  email:
-    cleanEmail,
-
-  createdAt:
-    serverTimestamp()
-}
-      );
-
+      setError("");
       setNewEmployeeName("");
-setNewEmployeeEmail("");
-setShowAddEmployee(false);
-
+      setNewEmployeeEmail("");
+      setShowAddEmployee(false);
     } catch (err) {
-
       console.error(err);
-
-      setError(
-        "Could not add employee."
-      );
+      setError("Could not add employee.");
     }
   }
-
 
   // ==========================================================
   // DELETE EMPLOYEE
@@ -1849,30 +1661,20 @@ setShowAddEmployee(false);
     }
 
     try {
+      const refs = [
+        doc(db, "employees", employee.id),
+        ...employeeShifts.map((shift) => doc(db, "shifts", shift.id))
+      ];
 
-      // Delete employee
-      await deleteDoc(
-        doc(
-          db,
-          "employees",
-          employee.id
-        )
-      );
-
-      // Delete all their shifts
-      await Promise.all(
-        employeeShifts.map(
-          (shift) =>
-            deleteDoc(
-              doc(
-                db,
-                "shifts",
-                shift.id
-              )
-            )
-        )
-      );
-
+      // Firestore batches hold at most 500 writes; chunk below that.
+      for (let index = 0; index < refs.length; index += 450) {
+        const batch = writeBatch(db);
+        refs
+          .slice(index, index + 450)
+          .forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
+      setError("");
     } catch (err) {
 
       console.error(err);
@@ -1924,7 +1726,7 @@ setShowAddEmployee(false);
           </h1>
 
           <p>
-            Orrario
+            Orario
           </p>
 
         </div>
@@ -2010,7 +1812,7 @@ setShowAddEmployee(false);
           </strong>
 
           <span>
-            Orrario
+            Orario
           </span>
 
         </div>
@@ -2049,6 +1851,18 @@ setShowAddEmployee(false);
 
       </header>
 
+      {error && (
+        <div className="error-message app-error" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            aria-label="Chiudi messaggio"
+            onClick={() => setError("")}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* NAVIGATION */}
 
@@ -2399,7 +2213,11 @@ const [isGeneratingExport, setIsGeneratingExport] =
     }
   );
 
-const publicationRef = await addDoc(collection(db, "publications"), {
+const publicationRef = doc(collection(db, "publications"));
+const notificationRef = doc(collection(db, "notifications"));
+const publishBatch = writeBatch(db);
+
+publishBatch.set(publicationRef, {
   type: publishPeriod,
   startDate: Timestamp.fromDate(publicationStart),
   endDate: Timestamp.fromDate(publicationEnd),
@@ -2407,27 +2225,16 @@ const publicationRef = await addDoc(collection(db, "publications"), {
   pushStatus: "pending"
 });
 
+publishBatch.set(notificationRef, {
+  type: "timetable_published",
+  title: "Orario pubblicato",
+  message: `Il calendario per ${periodText} è ora disponibile.`,
+  publicationID: publicationRef.id,
+  createdAt: serverTimestamp(),
+  read: false
+});
 
-await addDoc(
-  collection(db, "notifications"),
-  {
-    type: "timetable_published",
-
-    title:
-      "Orario pubblicato",
-
-    message:
-  `Il calendario per ${periodText} è ora disponibile.`,
-
-    publicationID:
-      publicationRef.id,
-
-    createdAt:
-      serverTimestamp(),
-
-    read: false
-  }
-);
+await publishBatch.commit();
 
     setShowPublishModal(false);
 
@@ -2518,6 +2325,10 @@ function shareTimetableOnWhatsApp() {
     let exportElements = [];
 
     try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import("html2canvas"),
+        import("jspdf")
+      ]);
       const { start, end } = getExportPeriod(sharePeriod);
       const weeks = splitIntoWeeks(start, end);
 
@@ -2806,7 +2617,6 @@ function shareTimetableOnWhatsApp() {
             }, "image/png");
           });
 
-          const week = weeks[index];
           const weeklyFileName =
             `${filePrefix}-settimana-${index + 1}.png`;
 
