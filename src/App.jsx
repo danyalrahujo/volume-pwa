@@ -21,6 +21,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { auth, db, messagingPromise } from "./firebase";
 import {
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut
 } from "firebase/auth";
@@ -63,6 +64,9 @@ const [notifications, setNotifications] =
   const [password, setPassword] = useState("");
 
   const [signingIn, setSigningIn] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginNotice, setLoginNotice] = useState("");
+  const [sendingReset, setSendingReset] = useState(false);
   const [error, setError] = useState("");
 
   const [month, setMonth] = useState(
@@ -850,6 +854,7 @@ useEffect(() => {
 
     setSigningIn(true);
     setError("");
+    setLoginNotice("");
 
     try {
 
@@ -869,7 +874,7 @@ useEffect(() => {
       ) {
 
         setError(
-          "Incorrect email or password."
+          "Email o password non corretti."
         );
 
       } else if (
@@ -878,19 +883,46 @@ useEffect(() => {
       ) {
 
         setError(
-          "Please enter a valid email address."
+          "Inserisci un indirizzo email valido."
         );
 
       } else {
 
         setError(
-          "Could not sign in."
+          "Accesso non riuscito. Riprova."
         );
       }
 
     } finally {
 
       setSigningIn(false);
+    }
+  }
+
+
+  async function handleForgotPassword() {
+    const cleanEmail = email.trim();
+
+    if (!cleanEmail) {
+      setLoginNotice("");
+      setError("Inserisci la tua email, poi tocca \"Password dimenticata?\".");
+      return;
+    }
+
+    setSendingReset(true);
+    setError("");
+    setLoginNotice("");
+
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+    } catch (err) {
+      // Deliberately generic: do not reveal whether the account exists.
+      console.error(err);
+    } finally {
+      setSendingReset(false);
+      setLoginNotice(
+        "Se esiste un account con questa email, riceverai un link per reimpostare la password."
+      );
     }
   }
 
@@ -1702,7 +1734,7 @@ async function rejectRequest(
         <div className="spinner" />
 
         <p>
-          Connecting...
+          Connessione...
         </p>
 
       </div>
@@ -1736,38 +1768,66 @@ async function rejectRequest(
           onSubmit={handleLogin}
         >
 
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(event) =>
-              setEmail(
-                event.target.value
-              )
-            }
-            autoComplete="email"
-          />
+          <label className="login-field" htmlFor="login-email">
+            <span>Email</span>
+            <input
+              id="login-email"
+              type="email"
+              placeholder="nome@esempio.it"
+              value={email}
+              onChange={(event) =>
+                setEmail(
+                  event.target.value
+                )
+              }
+              autoComplete="email"
+              required
+            />
+          </label>
 
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(event) =>
-              setPassword(
-                event.target.value
-              )
-            }
-            autoComplete="current-password"
-          />
+          <label className="login-field" htmlFor="login-password">
+            <span>Password</span>
+            <span className="password-row">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                placeholder="La tua password"
+                value={password}
+                onChange={(event) =>
+                  setPassword(
+                    event.target.value
+                  )
+                }
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword((value) => !value)}
+                aria-label={showPassword ? "Nascondi password" : "Mostra password"}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? "Nascondi" : "Mostra"}
+              </button>
+            </span>
+          </label>
 
           {error && (
-            <div className="error-message">
+            <div className="error-message" role="alert">
               {error}
+            </div>
+          )}
+
+          {loginNotice && (
+            <div className="success-message" role="status">
+              {loginNotice}
             </div>
           )}
 
           <button
             type="submit"
+            className="login-submit"
             disabled={
               signingIn ||
               !email.trim() ||
@@ -1775,14 +1835,25 @@ async function rejectRequest(
             }
           >
             {signingIn
-              ? "Signing in..."
-              : "Sign In"}
+              ? "Accesso in corso..."
+              : "Accedi"}
+          </button>
+
+          <button
+            type="button"
+            className="forgot-password"
+            onClick={handleForgotPassword}
+            disabled={sendingReset}
+          >
+            {sendingReset
+              ? "Invio in corso..."
+              : "Password dimenticata?"}
           </button>
 
         </form>
 
         <p className="private-text">
-          Private employee timetable
+          Orario privato dei dipendenti
         </p>
 
       </div>
