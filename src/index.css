@@ -152,7 +152,7 @@ button {
   border-color: #111;
 }
 
-.login-card button {
+.login-card .login-submit {
   padding: 15px;
 
   border: 0;
@@ -164,7 +164,7 @@ button {
   font-weight: 700;
 }
 
-.login-card button:disabled {
+.login-card .login-submit:disabled {
   opacity: 0.45;
 }
 
@@ -2284,4 +2284,57 @@ button:disabled {
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
+}
+
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  color: #444;
+}
+
+.password-row {
+  display: flex;
+  gap: 8px;
+}
+
+.password-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.login-card .password-toggle {
+  padding: 0 14px;
+  border: 1px solid #d7d7d7;
+  border-radius: 12px;
+  background: white;
+  color: #173b75;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.login-card .forgot-password {
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: #173b75;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.login-card .forgot-password:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.success-message {
+  padding: 12px;
+  border-radius: 10px;
+  background: #edf7ed;
+  color: #256b2c;
+  font-size: 14px;
 }

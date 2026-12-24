@@ -26,7 +26,7 @@ messaging.onBackgroundMessage((payload) => {
     body:
       payload.notification?.body ||
       "You have a new VOLUME notification.",
-    icon: "/volume-pwa/pwa-192x192.png",
+    icon: "/volume-pwa/favicon.svg",
     data: {
       url: "/volume-pwa/"
     }
