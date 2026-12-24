@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: process-publications
+  cancel-in-progress: false
+
 jobs:
   process-publications:
     runs-on: ubuntu-latest
