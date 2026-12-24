@@ -3139,9 +3139,6 @@ function shareTimetableOnWhatsApp() {
 
   <span>
     {employees.length}{" "}dipendenti
-    {employees.length !== 1
-      ? "s"
-      : ""}
   </span>
 
   <span>
@@ -3707,9 +3704,6 @@ function TimetableView({
 
         <span>
           {employees.length}{" "}dipendenti
-          {employees.length !== 1
-            ? "s"
-            : ""}
         </span>
 
         <span>
@@ -3775,9 +3769,6 @@ function EmployeesView({
 
           <p>
             {employees.length}{" "}dipendenti
-            {employees.length !== 1
-              ? "s"
-              : ""}
           </p>
 
         </div>
@@ -4757,7 +4748,7 @@ function employeeName(employeeID) {
 
                         }}
                       >
-                        Reject
+                        Rifiuta
                       </button>
 
                       <button
@@ -4776,7 +4767,7 @@ function employeeName(employeeID) {
 
                         }}
                       >
-                        Approve
+                        Approva
                       </button>
 
                     </div>
