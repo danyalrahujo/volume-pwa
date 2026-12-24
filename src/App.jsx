@@ -19,6 +19,7 @@ import {
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { auth, db, messagingPromise } from "./firebase";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import {
   onAuthStateChanged,
   sendPasswordResetEmail,
@@ -27,6 +28,7 @@ import {
 } from "firebase/auth";
 import { getToken } from "firebase/messaging";
 import {
+  durationMinutes,
   durationText,
   formatDateInput,
   formatHours,
@@ -1020,6 +1022,13 @@ useEffect(() => {
     return;
   }
 
+  if (durationMinutes(startMinutes, endMinutes) > 16 * 60) {
+    setError(
+      "La durata del turno supera le 16 ore. Controlla orario di inizio e fine."
+    );
+    return;
+  }
+
   const hasOverlap = shifts.some(
     (shift) =>
       shift.employeeID === employeeID &&
@@ -1067,7 +1076,7 @@ useEffect(() => {
     setSelectedShift(null);
   } catch (err) {
     console.error(err);
-    setError("Could not save shift.");
+    setError("Impossibile salvare il turno.");
   }
 }
 
@@ -2033,6 +2042,7 @@ async function rejectRequest(
 
       {/* CONTENT */}
 
+      <ErrorBoundary key={activeTab}>
       {activeTab === "timetable" && (
 
         <TimetableView
@@ -2138,6 +2148,8 @@ setNewEmployeeEmail={
 
 )}
 
+
+</ErrorBoundary>
 
 {/* SHIFT EDITOR */}
 
@@ -3126,7 +3138,7 @@ function shareTimetableOnWhatsApp() {
      <div className="info-row">
 
   <span>
-    {employees.length} employee
+    {employees.length}{" "}dipendenti
     {employees.length !== 1
       ? "s"
       : ""}
@@ -3694,7 +3706,7 @@ function TimetableView({
       <div className="info-row">
 
         <span>
-          {employees.length} employee
+          {employees.length}{" "}dipendenti
           {employees.length !== 1
             ? "s"
             : ""}
@@ -3758,11 +3770,11 @@ function EmployeesView({
         <div>
 
           <h1>
-            DIPENDENTE
+            Dipendenti
           </h1>
 
           <p>
-            {employees.length} employee
+            {employees.length}{" "}dipendenti
             {employees.length !== 1
               ? "s"
               : ""}
@@ -3791,7 +3803,7 @@ function EmployeesView({
         {employees.length === 0 ? (
 
           <div className="empty-panel">
-            No DIPENDENTE yet.
+            Nessun dipendente ancora.
           </div>
 
         ) : (
@@ -3851,10 +3863,9 @@ function EmployeesView({
                     <p>
                       {employeeShifts.length}
                       {" "}
-                      shift
-                      {employeeShifts.length !== 1
-                        ? "s"
-                        : ""}
+                      {employeeShifts.length === 1
+                        ? "turno"
+                        : "turni"}
                       {" · "}
                       {formatHours(
                         totalMinutes
@@ -3867,7 +3878,7 @@ function EmployeesView({
 
                     <button
                       className="icon-delete-button"
-                      title="Delete employee"
+                      title="Elimina dipendente"
                       onClick={() =>
                         deleteEmployee(
                           employee
@@ -4179,10 +4190,9 @@ function HoursView({
                   <p>
                     {employeeShifts.length}
                     {" "}
-                    shift
-                    {employeeShifts.length !== 1
-                      ? "s"
-                      : ""}
+                    {employeeShifts.length === 1
+                      ? "turno"
+                      : "turni"}
                   </p>
 
                 </div>
@@ -4467,7 +4477,11 @@ function employeeName(employeeID) {
                     <div>
 
                       <span className="request-type">
-                        {request.type}
+                        {{
+                          "Day Off": "Giorno libero",
+                          "Shift Change": "Cambio turno",
+                          "Shift Swap": "Scambio turno"
+                        }[request.type] || request.type}
                       </span>
 
                       {isManager && (
@@ -4489,7 +4503,11 @@ function employeeName(employeeID) {
                         `request-status ${request.status}`
                       }
                     >
-                      {request.status}
+                      {{
+                        pending: "In attesa",
+                        approved: "Approvato",
+                        rejected: "Rifiutato"
+                      }[request.status] || request.status}
                     </span>
 
                   </div>
@@ -4626,7 +4644,7 @@ function employeeName(employeeID) {
     <div className="request-date">
 
       <strong>
-        Current shift
+        Turno attuale
       </strong>
 
       <span>
@@ -4659,7 +4677,7 @@ function employeeName(employeeID) {
       </span>
 
       <strong>
-        Requested shift
+        Turno richiesto
       </strong>
 
       <span>
@@ -5648,10 +5666,18 @@ function ShiftPresetEditor({
       preset?.end ?? 150
     );
 
+  const presetDuration = durationMinutes(Number(start), Number(end));
+  const presetTooLong = presetDuration > 16 * 60;
+
   function save() {
 
     if (!name.trim()) {
       alert("Inserisci il nome del turno.");
+      return;
+    }
+
+    if (presetTooLong) {
+      alert("La durata supera le 16 ore. Controlla inizio e fine.");
       return;
     }
 
@@ -5796,6 +5822,12 @@ function ShiftPresetEditor({
             )}
           </strong>
 
+          {presetTooLong && (
+            <span className="duration-warning">
+              {" "}— troppo lunga (massimo 16 ore)
+            </span>
+          )}
+
         </div>
 
         <div className="modal-actions">
@@ -5810,6 +5842,7 @@ function ShiftPresetEditor({
           <button
             className="primary-button"
             onClick={save}
+            disabled={!name.trim() || presetTooLong}
           >
             Salva
           </button>
@@ -6197,7 +6230,6 @@ function ShiftEditor({
   const [employeeID, setEmployeeID] =
     useState(
       shift?.employeeID ||
-      employees[0]?.id ||
       ""
     );
 
@@ -6324,6 +6356,10 @@ const [selectedPreset, setSelectedPreset] =
                 )
               }
             >
+
+              <option value="">
+                — Seleziona dipendente —
+              </option>
 
               {employees.map(
                 (employee) => (
@@ -6588,6 +6624,12 @@ const [selectedPreset, setSelectedPreset] =
               )}
             </strong>
 
+            {durationMinutes(Number(start), Number(end)) > 16 * 60 && (
+              <span className="duration-warning">
+                {" "}— troppo lunga (massimo 16 ore)
+              </span>
+            )}
+
           </div>
 
 
@@ -6622,7 +6664,11 @@ const [selectedPreset, setSelectedPreset] =
               <button
                 className="primary-button"
                 onClick={save}
-                disabled={!employeeID}
+                disabled={
+                  !employeeID ||
+                  departments.length === 0 ||
+                  durationMinutes(Number(start), Number(end)) > 16 * 60
+                }
               >
                 Salva
               </button>

@@ -2338,3 +2338,8 @@ button:disabled {
   color: #256b2c;
   font-size: 14px;
 }
+
+.duration-warning {
+  color: #c62828;
+  font-weight: 700;
+}
