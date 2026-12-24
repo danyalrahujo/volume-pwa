@@ -2339,7 +2339,7 @@ button:disabled {
   font-size: 14px;
 }
 
-.duration-warning {
+.duration-box .duration-warning {
   color: #c62828;
   font-weight: 700;
 }
