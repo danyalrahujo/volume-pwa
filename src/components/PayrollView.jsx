@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { formatDateInput, formatHours } from "../lib/time.js";
+import { useLanguage } from "../lib/useLanguage.js";
 import {
   DEFAULT_PAYROLL_SETTINGS,
   buildInvoicePayload,
@@ -813,6 +814,7 @@ export default function PayrollView({
   setMonth,
   employees,
   shifts,
+  canHandlePayroll = true,
   payrollDefaults = DEFAULT_PAYROLL_SETTINGS,
   employeePayConfigs = {},
   payrollSyncWarning = "",
@@ -820,6 +822,7 @@ export default function PayrollView({
   onSaveEmployeeRate,
   onQueuePayrollEmail
 }) {
+  const { t } = useLanguage();
   const [periodMode, setPeriodMode] = useState("month");
   const initialRange = getMonthRange(month);
   const [customStart, setCustomStart] = useState(
@@ -923,20 +926,30 @@ export default function PayrollView({
     <main className="section-content">
       <div className="section-heading">
         <div>
-          <h1>Stipendi</h1>
+          <h1>{t("nav.labelPayroll")}</h1>
           <p>
-            Calcolo automatico da turni e ore · Solo visibile al manager
+            {canHandlePayroll
+              ? t("payroll.subtitleFull")
+              : t("payroll.subtitleReadOnly")}
           </p>
         </div>
 
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => setShowDefaultsModal(true)}
-        >
-          ⚙️ Tariffe predefinite
-        </button>
+        {canHandlePayroll && (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setShowDefaultsModal(true)}
+          >
+            ⚙️ Tariffe predefinite
+          </button>
+        )}
       </div>
+
+      {!canHandlePayroll && (
+        <div className="payroll-info-banner" role="status">
+          {t("payroll.readOnlyBanner")}
+        </div>
+      )}
 
       {payrollSyncWarning && (
         <div className="payroll-info-banner" role="status">
@@ -1193,23 +1206,27 @@ export default function PayrollView({
                             : `Dettaglio turni (${summary.shiftCount})`}
                         </button>
 
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() => setEditingRateEmployee(employee)}
-                        >
-                          Tariffa
-                        </button>
+                        {canHandlePayroll && (
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => setEditingRateEmployee(employee)}
+                          >
+                            Tariffa
+                          </button>
+                        )}
 
-                        <button
-                          type="button"
-                          className="primary-button"
-                          onClick={() => setPayingSummary(summary)}
-                        >
-                          {paidRecord
-                            ? "📄 Ricevuta / Email"
-                            : "💶 Paga e ricevuta"}
-                        </button>
+                        {canHandlePayroll && (
+                          <button
+                            type="button"
+                            className="primary-button"
+                            onClick={() => setPayingSummary(summary)}
+                          >
+                            {paidRecord
+                              ? "📄 Ricevuta / Email"
+                              : "💶 Paga e ricevuta"}
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1258,7 +1275,7 @@ export default function PayrollView({
         </>
       )}
 
-      {showDefaultsModal && (
+      {canHandlePayroll && showDefaultsModal && (
         <PayrollDefaultsModal
           defaults={normalizedDefaults}
           onClose={() => setShowDefaultsModal(false)}
@@ -1266,7 +1283,7 @@ export default function PayrollView({
         />
       )}
 
-      {editingRateEmployee && (
+      {canHandlePayroll && editingRateEmployee && (
         <EmployeeRateModal
           employee={editingRateEmployee}
           config={employeePayConfigs[editingRateEmployee.id]}
@@ -1276,7 +1293,7 @@ export default function PayrollView({
         />
       )}
 
-      {payingSummary && activeRange && (
+      {canHandlePayroll && payingSummary && activeRange && (
         <PayrollInvoiceModal
           summary={payingSummary}
           range={activeRange}

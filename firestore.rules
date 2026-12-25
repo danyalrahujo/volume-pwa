@@ -11,9 +11,60 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
-    function isManager() {
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Admins have full privileges. Existing managers created before RBAC
+    // (no `permissions` map) are also treated as admins so they are never
+    // locked out and can be seamlessly upgraded to `role: 'admin'`.
+    function isAdmin() {
+      return hasProfile() && (
+        userData().role == 'admin'
+        || (userData().role == 'manager' && !('permissions' in userData()))
+      );
+    }
+
+    function isDelegatedManager() {
       return hasProfile()
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager';
+        && userData().role == 'manager'
+        && 'permissions' in userData()
+        && userData().permissions is map;
+    }
+
+    function isAccountant() {
+      return hasProfile() && userData().role == 'accountant';
+    }
+
+    function hasManagerPermission(perm) {
+      return isDelegatedManager()
+        && perm in userData().permissions
+        && userData().permissions[perm] == true;
+    }
+
+    function canManageCalendar() {
+      return isAdmin() || hasManagerPermission('manageCalendar');
+    }
+
+    function canManageEmployees() {
+      return isAdmin() || hasManagerPermission('manageEmployees');
+    }
+
+    function canManageRequests() {
+      return isAdmin() || hasManagerPermission('manageRequests');
+    }
+
+    function canHandlePayroll() {
+      return isAdmin() || isAccountant() || hasManagerPermission('handlePayroll');
+    }
+
+    function canViewPayroll() {
+      return canHandlePayroll() || hasManagerPermission('viewPayroll');
+    }
+
+    function validRolePayload(data) {
+      return data.role in ['admin', 'manager', 'accountant', 'employee']
+        && (data.role != 'manager' || ('permissions' in data && data.permissions is map));
     }
 
     function validTime(value) {
@@ -48,13 +99,23 @@ service cloud.firestore {
         && data.active is bool;
     }
 
-    // Profiles. Users can read their own profile; managers can read profiles
-    // when reviewing requests. Only managers/admin tooling may change roles.
+    // Profiles & role assignments.
+    // Admins can manage all roles and manager privileges.
+    // Managers with `manageEmployees` can only create/remove `employee` accounts.
     match /users/{userId} {
       allow get: if signedIn()
-        && (request.auth.uid == userId || isManager());
-      allow list: if isManager();
-      allow create, update, delete: if isManager();
+        && (
+          request.auth.uid == userId
+          || isAdmin()
+          || canManageEmployees()
+          || canManageRequests()
+        );
+      allow list: if isAdmin() || canManageEmployees();
+      allow create: if (isAdmin() && validRolePayload(request.resource.data))
+        || (canManageEmployees() && request.resource.data.role == 'employee');
+      allow update: if isAdmin() && validRolePayload(request.resource.data);
+      allow delete: if (isAdmin() && request.auth.uid != userId)
+        || (canManageEmployees() && resource.data.role == 'employee');
 
       match /pushTokens/{tokenId} {
         allow read, delete: if hasProfile() && request.auth.uid == userId;
@@ -68,8 +129,8 @@ service cloud.firestore {
 
     match /employees/{employeeId} {
       allow read: if hasProfile();
-      allow create, delete: if isManager();
-      allow update: if isManager()
+      allow create, delete: if canManageEmployees();
+      allow update: if canManageEmployees()
         // One-time self-link: an employee may attach their own Auth UID to
         // the timetable record that already carries their email address.
         // They cannot change any other field.
@@ -87,18 +148,20 @@ service cloud.firestore {
 
     match /shifts/{shiftId} {
       allow read: if hasProfile();
-      allow create, update: if isManager() && validShift(request.resource.data);
-      allow delete: if isManager();
+      allow create: if canManageCalendar() && validShift(request.resource.data);
+      allow update: if (canManageCalendar() || canManageRequests())
+        && validShift(request.resource.data);
+      allow delete: if canManageCalendar() || canManageRequests();
     }
 
     match /shiftPresets/{presetId} {
       allow read: if hasProfile();
-      allow create, update: if isManager() && validPreset(request.resource.data);
-      allow delete: if isManager();
+      allow create, update: if canManageCalendar() && validPreset(request.resource.data);
+      allow delete: if canManageCalendar();
     }
 
     match /requests/{requestId} {
-      allow get, list: if isManager()
+      allow get, list: if canManageRequests()
         || (hasProfile() && resource.data.employeeID == request.auth.uid);
       allow create: if hasProfile()
         && request.resource.data.employeeID == request.auth.uid
@@ -107,37 +170,40 @@ service cloud.firestore {
         && request.resource.data.shiftID is string
         && request.resource.data.reason is string
         && request.resource.data.reason.size() <= 1000;
-      allow update: if isManager()
+      allow update: if canManageRequests()
         && request.resource.data.status in ['pending', 'approvato', 'rejected'];
-      allow delete: if isManager();
+      allow delete: if canManageRequests();
     }
 
     match /notifications/{notificationId} {
       allow read: if hasProfile();
-      allow create: if isManager()
+      allow create: if canManageCalendar()
         && request.resource.data.title is string
         && request.resource.data.message is string;
       allow update, delete: if false;
     }
 
-    // Publications are created by a manager and processed by the Admin SDK
-    // script, which bypasses these rules. Clients never need to read them.
+    // Publications are created by calendar managers/admins and processed by
+    // the Admin SDK script, which bypasses these rules.
     match /publications/{publicationId} {
-      allow create: if isManager()
+      allow create: if canManageCalendar()
         && request.resource.data.pushStatus == 'pending';
       allow read, update, delete: if false;
     }
 
-    // Payroll rate settings: managers can read/write all settings; employees
-    // can only read default shift rates and their own personal pay config
-    // (never list or read other employees' rates).
+    // Payroll rate settings:
+    // - Admins, accountants, and managers with `handlePayroll` can read/write.
+    // - Managers with `viewPayroll` can read all settings (read-only).
+    // - Employees can only read default shift rates and their own personal pay
+    //   config (never list or read other employees' rates).
     match /payrollSettings/defaults {
       allow get: if hasProfile();
-      allow list, write: if isManager();
+      allow list: if canViewPayroll();
+      allow write: if canHandlePayroll();
     }
 
     match /payrollSettings/{settingId} {
-      allow get: if isManager()
+      allow get: if canViewPayroll()
         || (
           hasProfile()
           && (
@@ -145,13 +211,15 @@ service cloud.firestore {
             || resource.data.authUID == request.auth.uid
           )
         );
-      allow list, write: if isManager();
+      allow list: if canViewPayroll();
+      allow write: if canHandlePayroll();
     }
 
-    // Short-lived queue for automated payroll invoice emails. Created by a
-    // manager and deleted by the Admin SDK script right after delivery.
+    // Short-lived queue for automated payroll invoice emails. Created by
+    // admins, accountants, or managers with `handlePayroll`, and deleted by
+    // the Admin SDK script right after delivery.
     match /payrollEmailQueue/{emailId} {
-      allow create: if isManager()
+      allow create: if canHandlePayroll()
         && request.resource.data.status == 'pending'
         && request.resource.data.recipientEmail is string
         && request.resource.data.recipientEmail.size() > 0
