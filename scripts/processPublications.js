@@ -2,6 +2,10 @@ import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { buildPublicationNotification } from "../src/lib/publications.js";
+import {
+  buildShiftReminderNotification,
+  dueReminders
+} from "../src/lib/shiftReminders.js";
 
 const serviceAccount = JSON.parse(
   process.env.FIREBASE_SERVICE_ACCOUNT
@@ -14,6 +18,32 @@ initializeApp({
 const db = getFirestore();
 const messaging = getMessaging();
 
+const APP_URL = "https://danyalrahujo.github.io/volume-pwa/";
+
+async function getUserTokens(userID) {
+  const tokenSnapshot = await db
+    .collection("users")
+    .doc(userID)
+    .collection("pushTokens")
+    .get();
+
+  const tokens = [];
+
+  tokenSnapshot.forEach((tokenDoc) => {
+    const tokenData = tokenDoc.data();
+
+    if (tokenData.token) {
+      tokens.push({
+        token: tokenData.token,
+        userID,
+        tokenID: tokenDoc.id
+      });
+    }
+  });
+
+  return tokens;
+}
+
 async function getEmployeeTokens() {
   const usersSnapshot = await db
     .collection("users")
@@ -23,139 +53,291 @@ async function getEmployeeTokens() {
   const tokens = [];
 
   for (const userDoc of usersSnapshot.docs) {
-    const userData = userDoc.data();
-
-    if (userData.role !== "employee") {
+    if (userDoc.data().role !== "employee") {
       continue;
     }
 
-    const tokenSnapshot = await userDoc.ref
-      .collection("pushTokens")
-      .get();
-
-    tokenSnapshot.forEach((tokenDoc) => {
-      const tokenData = tokenDoc.data();
-
-      if (tokenData.token) {
-        tokens.push({
-          token: tokenData.token,
-          userID: userDoc.id,
-          tokenID: tokenDoc.id
-        });
-      }
-    });
+    tokens.push(...(await getUserTokens(userDoc.id)));
   }
 
   return tokens;
 }
 
+/**
+ * Send one notification to a list of device tokens, removing tokens FCM
+ * says are no longer registered so future sends skip dead devices.
+ */
+async function sendToTokens(deviceTokens, notification, data) {
+  let successCount = 0;
+  let failureCount = 0;
+
+  // FCM multicast accepts at most 500 tokens per call.
+  for (let index = 0; index < deviceTokens.length; index += 500) {
+    const chunk = deviceTokens.slice(index, index + 500);
+    const response = await messaging.sendEachForMulticast({
+      tokens: chunk.map((item) => item.token),
+      notification,
+      data
+    });
+
+    successCount += response.successCount;
+    failureCount += response.failureCount;
+
+    await Promise.all(
+      response.responses.map(async (result, resultIndex) => {
+        const code = result.error?.code || "";
+        if (
+          !result.success &&
+          (code.includes("registration-token-not-registered") ||
+            code.includes("invalid-registration-token"))
+        ) {
+          const stale = chunk[resultIndex];
+          await db
+            .collection("users")
+            .doc(stale.userID)
+            .collection("pushTokens")
+            .doc(stale.tokenID)
+            .delete()
+            .catch(() => {});
+        }
+      })
+    );
+  }
+
+  return { successCount, failureCount };
+}
+
 async function processPublications() {
-  try {
-    const publicationsSnapshot = await db
-      .collection("publications")
-      .where("pushStatus", "==", "pending")
-      .get();
+  const publicationsSnapshot = await db
+    .collection("publications")
+    .where("pushStatus", "==", "pending")
+    .get();
 
-    const newPublications = publicationsSnapshot.docs;
+  const newPublications = publicationsSnapshot.docs;
 
-    if (newPublications.length === 0) {
-      console.log("No new publications to process.");
-      return;
-    }
+  if (newPublications.length === 0) {
+    console.log("No new publications to process.");
+    return;
+  }
 
+  console.log(
+    `Found ${newPublications.length} publication(s) to process.`
+  );
+
+  const employeeTokens = await getEmployeeTokens();
+
+  if (employeeTokens.length === 0) {
     console.log(
-      `Found ${newPublications.length} publication(s) to process.`
+      "No employee push tokens found. Marking pending publications as skipped so they do not pile up."
     );
-
-    const employeeTokens = await getEmployeeTokens();
-
-    if (employeeTokens.length === 0) {
-      console.log(
-        "No employee push tokens found. Marking pending publications as skipped so they do not pile up."
-      );
-      await Promise.all(
-        newPublications.map((publicationDoc) =>
-          publicationDoc.ref.update({
-            pushStatus: "skipped_no_tokens",
-            pushProcessedAt: Timestamp.now()
-          })
-        )
-      );
-      return;
-    }
-
-    console.log(
-      `Found ${employeeTokens.length} employee device(s).`
+    await Promise.all(
+      newPublications.map((publicationDoc) =>
+        publicationDoc.ref.update({
+          pushStatus: "skipped_no_tokens",
+          pushProcessedAt: Timestamp.now()
+        })
+      )
     );
+    return;
+  }
 
-    for (const publicationDoc of newPublications) {
-      const publication = publicationDoc.data();
-      const notification = buildPublicationNotification(publication.type);
+  console.log(
+    `Found ${employeeTokens.length} employee device(s).`
+  );
 
-      let successCount = 0;
-      let failureCount = 0;
+  for (const publicationDoc of newPublications) {
+    const publication = publicationDoc.data();
+    const notification = buildPublicationNotification(publication.type);
 
-      // FCM multicast accepts at most 500 tokens per call.
-      for (let index = 0; index < employeeTokens.length; index += 500) {
-        const chunk = employeeTokens.slice(index, index + 500);
-        const response = await messaging.sendEachForMulticast({
-          tokens: chunk.map((item) => item.token),
-          notification,
-          data: {
-            type: "timetable_published",
-            publicationID: publicationDoc.id,
-            url: "https://danyalrahujo.github.io/volume-pwa/"
-          }
-        });
-
-        successCount += response.successCount;
-        failureCount += response.failureCount;
-
-        // Remove tokens FCM says are no longer registered, so future
-        // publications do not keep retrying dead devices.
-        await Promise.all(
-          response.responses.map(async (result, resultIndex) => {
-            const code = result.error?.code || "";
-            if (
-              !result.success &&
-              (code.includes("registration-token-not-registered") ||
-                code.includes("invalid-registration-token"))
-            ) {
-              const stale = chunk[resultIndex];
-              await db
-                .collection("users")
-                .doc(stale.userID)
-                .collection("pushTokens")
-                .doc(stale.tokenID)
-                .delete()
-                .catch(() => {});
-            }
-          })
-        );
+    const { successCount, failureCount } = await sendToTokens(
+      employeeTokens,
+      notification,
+      {
+        type: "timetable_published",
+        publicationID: publicationDoc.id,
+        url: APP_URL
       }
-
-      console.log(
-        `Publication ${publicationDoc.id}: ` +
-        `${successCount} sent, ${failureCount} failed.`
-      );
-
-      await publicationDoc.ref.update({
-        pushStatus: "sent",
-        pushSentAt: Timestamp.now()
-      });
-
-      console.log(
-        `Publication ${publicationDoc.id} marked as notified.`
-      );
-    }
-  } catch (error) {
-    console.error(
-      "Publication processor error:",
-      error
     );
 
-    process.exitCode = 1;
+    console.log(
+      `Publication ${publicationDoc.id}: ` +
+      `${successCount} sent, ${failureCount} failed.`
+    );
+
+    await publicationDoc.ref.update({
+      pushStatus: "sent",
+      pushSentAt: Timestamp.now()
+    });
+
+    console.log(
+      `Publication ${publicationDoc.id} marked as notified.`
+    );
   }
 }
 
-processPublications();
+/**
+ * Per-employee shift reminders (see src/lib/shiftReminders.js for the
+ * windows): evening before at/after 18:00 Europe/Rome, and 2 hours
+ * before the shift starts.
+ *
+ * Dedupe: a deterministic shiftReminders/{shiftId}_{type} document is
+ * claimed with create() BEFORE sending, so overlapping or crashed cron
+ * runs can never send the same reminder twice. Trade-off: a crash
+ * between claiming and sending loses that one reminder instead of
+ * duplicating it; the document keeps status "sending"/"failed" so it
+ * stays visible. Reminders for employees with no push tokens are not
+ * claimed, so enabling notifications inside the window still works.
+ *
+ * No Firestore rules change is needed: clients are denied by the
+ * catch-all rule and the Admin SDK bypasses rules.
+ */
+async function processShiftReminders(now = new Date()) {
+  // Shifts that can be due: starting within 2 hours, or tomorrow.
+  // A generous date range around now covers both in any timezone.
+  const rangeStart = Timestamp.fromMillis(
+    now.getTime() - 36 * 60 * 60 * 1000
+  );
+  const rangeEnd = Timestamp.fromMillis(
+    now.getTime() + 48 * 60 * 60 * 1000
+  );
+
+  const shiftsSnapshot = await db
+    .collection("shifts")
+    .where("date", ">=", rangeStart)
+    .where("date", "<=", rangeEnd)
+    .get();
+
+  const shifts = shiftsSnapshot.docs.map((shiftDoc) => ({
+    id: shiftDoc.id,
+    ...shiftDoc.data()
+  }));
+
+  const due = dueReminders(shifts, now);
+
+  if (due.length === 0) {
+    console.log("No shift reminders due.");
+    return;
+  }
+
+  console.log(`Found ${due.length} shift reminder(s) due.`);
+
+  // shift.employeeID is the employees doc id; map it to the login uid.
+  const employeesSnapshot = await db.collection("employees").get();
+  const authUIDByEmployeeID = new Map();
+
+  employeesSnapshot.forEach((employeeDoc) => {
+    const { authUID } = employeeDoc.data();
+    if (authUID) {
+      authUIDByEmployeeID.set(employeeDoc.id, authUID);
+    }
+  });
+
+  const tokensByUserID = new Map();
+
+  async function tokensForUser(userID) {
+    if (!tokensByUserID.has(userID)) {
+      // Only remind people who still have an active profile; a deleted
+      // employee may leave pushTokens behind under a removed profile.
+      const profile = await db.collection("users").doc(userID).get();
+      tokensByUserID.set(
+        userID,
+        profile.exists ? await getUserTokens(userID) : []
+      );
+    }
+    return tokensByUserID.get(userID);
+  }
+
+  for (const { shift, type, reminderId } of due) {
+    const authUID = authUIDByEmployeeID.get(shift.employeeID);
+
+    if (!authUID) {
+      console.log(
+        `Reminder ${reminderId}: employee ${shift.employeeID} has no linked login, skipping.`
+      );
+      continue;
+    }
+
+    const deviceTokens = await tokensForUser(authUID);
+
+    if (deviceTokens.length === 0) {
+      console.log(
+        `Reminder ${reminderId}: no push tokens, skipping without claiming.`
+      );
+      continue;
+    }
+
+    const reminderRef = db.collection("shiftReminders").doc(reminderId);
+
+    try {
+      await reminderRef.create({
+        shiftID: shift.id,
+        employeeID: shift.employeeID,
+        authUID,
+        type,
+        status: "sending",
+        createdAt: Timestamp.now()
+      });
+    } catch (error) {
+      if (error.code === 6 || /already exists/i.test(error.message)) {
+        console.log(`Reminder ${reminderId}: already sent, skipping.`);
+        continue;
+      }
+      throw error;
+    }
+
+    const notification = buildShiftReminderNotification(shift, type);
+
+    try {
+      const { successCount, failureCount } = await sendToTokens(
+        deviceTokens,
+        notification,
+        {
+          type: "shift_reminder",
+          reminderType: type,
+          shiftID: shift.id,
+          url: APP_URL
+        }
+      );
+
+      await reminderRef.update({
+        status: successCount > 0 ? "sent" : "failed",
+        successCount,
+        failureCount,
+        sentAt: Timestamp.now()
+      });
+
+      console.log(
+        `Reminder ${reminderId}: ${successCount} sent, ${failureCount} failed.`
+      );
+    } catch (error) {
+      await reminderRef
+        .update({
+          status: "failed",
+          error: String(error.message || error),
+          sentAt: Timestamp.now()
+        })
+        .catch(() => {});
+      throw error;
+    }
+  }
+}
+
+async function main() {
+  // Run both jobs even if one fails, so a publication error cannot
+  // block time-sensitive shift reminders (or the other way round).
+  const jobs = [
+    ["Publication", processPublications],
+    ["Shift reminder", processShiftReminders]
+  ];
+
+  for (const [name, job] of jobs) {
+    try {
+      await job();
+    } catch (error) {
+      console.error(`${name} processor error:`, error);
+      process.exitCode = 1;
+    }
+  }
+}
+
+main();

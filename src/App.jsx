@@ -22,6 +22,7 @@ import { auth, db, firebaseConfig, messagingPromise } from "./firebase";
 import { deleteApp, initializeApp } from "firebase/app";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import TimetableView from "./components/TimetableView.jsx";
+import NextShiftCard from "./components/NextShiftCard.jsx";
 import EmployeesView from "./components/EmployeesView.jsx";
 import HoursView from "./components/HoursView.jsx";
 import RequestsView from "./components/RequestsView.jsx";
@@ -2549,6 +2550,12 @@ async function rejectRequest(
       <ErrorBoundary key={visibleTab}>
       {visibleTab === "timetable" && (
 
+        <>
+        <NextShiftCard
+          shifts={shifts}
+          currentEmployeeId={currentEmployeeId}
+        />
+
         <TimetableView
           employees={employees}
           shifts={shifts}
@@ -2559,6 +2566,7 @@ async function rejectRequest(
           onNotice={setAppNotice}
           onError={setError}
         />
+        </>
 
       )}
 
