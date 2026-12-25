@@ -113,7 +113,10 @@ service cloud.firestore {
       allow list: if isAdmin() || canManageEmployees();
       allow create: if (isAdmin() && validRolePayload(request.resource.data))
         || (canManageEmployees() && request.resource.data.role == 'employee');
-      allow update: if isAdmin() && validRolePayload(request.resource.data);
+      allow update: if isAdmin() && validRolePayload(request.resource.data)
+        // An admin cannot demote themselves (prevents zero-admin lockout);
+        // legacy manager self-promotion to admin stays allowed.
+        && (request.auth.uid != userId || request.resource.data.role == 'admin');
       allow delete: if (isAdmin() && request.auth.uid != userId)
         || (canManageEmployees() && resource.data.role == 'employee');
 
@@ -151,7 +154,10 @@ service cloud.firestore {
       allow create: if canManageCalendar() && validShift(request.resource.data);
       allow update: if (canManageCalendar() || canManageRequests())
         && validShift(request.resource.data);
-      allow delete: if canManageCalendar() || canManageRequests();
+      // canManageEmployees included so deleting an employee can batch-delete
+      // their shifts in the same operation.
+      allow delete: if canManageCalendar() || canManageRequests()
+        || canManageEmployees();
     }
 
     match /shiftPresets/{presetId} {
