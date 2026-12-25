@@ -3810,3 +3810,25 @@ textarea {
     min-height: 44px;
   }
 }
+
+
+/* ============================================================
+   SHIFT REQUESTS EXPIRED & STATUS GROUP
+   ============================================================ */
+
+.request-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.request-status.expired {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.approve-request-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

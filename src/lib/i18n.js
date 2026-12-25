@@ -294,11 +294,15 @@ export const TRANSLATIONS = {
     "requests.statusPending": "In attesa",
     "requests.statusApproved": "Approvato",
     "requests.statusRejected": "Rifiutato",
+    "requests.statusExpired": "Scaduta",
+    "requests.expiredNotice":
+      "Il turno o l’orario richiesto è già iniziato o passato: questa richiesta non può più essere approvata.",
     "requests.requestedDate": "Data richiesta",
     "requests.employeeShift": "Turno di {name}",
     "requests.yourShift": "Il tuo turno",
     "requests.swapWith": "Scambia con",
     "requests.theirShift": "Turno del collega",
+    "requests.originalShift": "Turno originale",
     "requests.currentShift": "Turno attuale",
     "requests.requestedShift": "Turno richiesto",
     "requests.reason": "Motivo",
@@ -308,6 +312,8 @@ export const TRANSLATIONS = {
     "requests.approveTitle": "Approva richiesta",
     "requests.rejectTitle": "Rifiuta richiesta",
     "requests.commentPlaceholder": "Aggiungi un commento...",
+    "requests.approvedNotice": "Richiesta approvata e orario aggiornato.",
+    "requests.rejectedNotice": "Richiesta rifiutata.",
     "requests.errorLoad": "Impossibile caricare le richieste.",
     "requests.errorLoadOwn": "Impossibile caricare le tue richieste.",
     "requests.errorDuplicate":
@@ -317,6 +323,18 @@ export const TRANSLATIONS = {
     "requests.errorReject": "Impossibile rifiutare la richiesta.",
     "requests.errorEmployeeNotFound":
       "Impossibile trovare questo dipendente nell’orario. Collega prima la sua email di accesso.",
+    "requests.errorShiftNotFound":
+      "Il turno originale non esiste più nell’orario.",
+    "requests.errorShiftStartedOrPast":
+      "Non è possibile approvare o richiedere modifiche su un turno già iniziato o passato.",
+    "requests.errorProposedTimePast":
+      "Il nuovo orario di inizio richiesto è già passato.",
+    "requests.errorNoChange":
+      "Seleziona un orario diverso da quello attuale del turno.",
+    "requests.errorOwnershipChanged":
+      "Il turno è stato riassegnato nel frattempo e non appartiene più allo stesso dipendente.",
+    "requests.errorSwapSameEmployee":
+      "Seleziona un turno appartenente a un altro dipendente.",
     "requests.errorChangeMissing":
       "Alla richiesta di cambio turno manca il turno o il nuovo orario.",
     "requests.errorChangeTooLong":
@@ -359,6 +377,10 @@ export const TRANSLATIONS = {
       "Questo dipendente non ha turni futuri disponibili per lo scambio.",
     "newRequest.reasonPlaceholderSwap":
       "Aggiungi eventuali dettagli sullo scambio...",
+    "newRequest.errorProposedTimePast":
+      "Il nuovo orario di inizio è già passato per oggi.",
+    "newRequest.errorNoChange":
+      "Scegli un orario diverso da quello attuale del turno.",
     "newRequest.submitting": "Invio in corso...",
     "newRequest.submit": "Invia richiesta",
 
@@ -742,11 +764,15 @@ export const TRANSLATIONS = {
     "requests.statusPending": "Pending",
     "requests.statusApproved": "Approved",
     "requests.statusRejected": "Rejected",
+    "requests.statusExpired": "Expired",
+    "requests.expiredNotice":
+      "The shift or requested time has already started or passed: this request can no longer be approved.",
     "requests.requestedDate": "Requested date",
     "requests.employeeShift": "{name}'s shift",
     "requests.yourShift": "Your shift",
     "requests.swapWith": "Swap with",
     "requests.theirShift": "Their shift",
+    "requests.originalShift": "Original shift",
     "requests.currentShift": "Current shift",
     "requests.requestedShift": "Requested shift",
     "requests.reason": "Reason",
@@ -756,6 +782,8 @@ export const TRANSLATIONS = {
     "requests.approveTitle": "Approve request",
     "requests.rejectTitle": "Reject request",
     "requests.commentPlaceholder": "Add a comment...",
+    "requests.approvedNotice": "Request approved and timetable updated.",
+    "requests.rejectedNotice": "Request rejected.",
     "requests.errorLoad": "Could not load requests.",
     "requests.errorLoadOwn": "Could not load your requests.",
     "requests.errorDuplicate":
@@ -765,6 +793,18 @@ export const TRANSLATIONS = {
     "requests.errorReject": "Could not reject request.",
     "requests.errorEmployeeNotFound":
       "Could not find this employee in the timetable. Link the employee record to their login email first.",
+    "requests.errorShiftNotFound":
+      "The original shift no longer exists in the timetable.",
+    "requests.errorShiftStartedOrPast":
+      "Cannot request or approve changes for a shift that has already started or passed.",
+    "requests.errorProposedTimePast":
+      "The requested start time has already passed.",
+    "requests.errorNoChange":
+      "Choose a different time from the current shift.",
+    "requests.errorOwnershipChanged":
+      "This shift was reassigned in the meantime and no longer belongs to the same employee.",
+    "requests.errorSwapSameEmployee":
+      "Select a shift belonging to a different employee.",
     "requests.errorChangeMissing":
       "The shift change request is missing a shift or proposed time.",
     "requests.errorChangeTooLong":
@@ -806,6 +846,10 @@ export const TRANSLATIONS = {
       "This employee has no upcoming shifts available for a swap.",
     "newRequest.reasonPlaceholderSwap":
       "Add any details about the swap...",
+    "newRequest.errorProposedTimePast":
+      "The proposed start time has already passed for today.",
+    "newRequest.errorNoChange":
+      "Change the start or end time from the current shift.",
     "newRequest.submitting": "Submitting...",
     "newRequest.submit": "Submit request",
 
