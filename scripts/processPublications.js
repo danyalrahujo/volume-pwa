@@ -6,6 +6,7 @@ import {
   buildShiftReminderNotification,
   dueReminders
 } from "../src/lib/shiftReminders.js";
+import { ownedPushTokens } from "../src/lib/pushTokens.js";
 
 const serviceAccount = JSON.parse(
   process.env.FIREBASE_SERVICE_ACCOUNT
@@ -20,7 +21,7 @@ const messaging = getMessaging();
 
 const APP_URL = "https://danyalrahujo.github.io/volume-pwa/";
 
-async function getUserTokens(userID) {
+async function getUserTokens(userID, role = null) {
   const tokenSnapshot = await db
     .collection("users")
     .doc(userID)
@@ -36,7 +37,10 @@ async function getUserTokens(userID) {
       tokens.push({
         token: tokenData.token,
         userID,
-        tokenID: tokenDoc.id
+        tokenID: tokenDoc.id,
+        role,
+        createdAt: tokenData.createdAt ?? null,
+        updatedAt: tokenData.updatedAt ?? null
       });
     }
   });
@@ -44,23 +48,46 @@ async function getUserTokens(userID) {
   return tokens;
 }
 
-async function getEmployeeTokens() {
-  const usersSnapshot = await db
-    .collection("users")
-    .where("role", "==", "employee")
-    .get();
+/**
+ * Load every user's push tokens and resolve device ownership: the same
+ * FCM token saved under several accounts (shared browser, multiple
+ * sign-ins) belongs only to the most recently updated record, so
+ * personal reminders go to the last signed-in user of that device
+ * instead of everyone who ever enabled notifications on it.
+ * Publications still go to all employees — filtered to owned tokens,
+ * so each device gets one copy.
+ */
+let ownedTokensPromise = null;
 
-  const tokens = [];
+function getOwnedTokens() {
+  if (!ownedTokensPromise) {
+    ownedTokensPromise = (async () => {
+      const usersSnapshot = await db.collection("users").get();
+      const allTokens = [];
 
-  for (const userDoc of usersSnapshot.docs) {
-    if (userDoc.data().role !== "employee") {
-      continue;
-    }
+      for (const userDoc of usersSnapshot.docs) {
+        allTokens.push(
+          ...(await getUserTokens(userDoc.id, userDoc.data().role ?? null))
+        );
+      }
 
-    tokens.push(...(await getUserTokens(userDoc.id)));
+      const owned = ownedPushTokens(allTokens);
+      if (owned.length !== allTokens.length) {
+        console.log(
+          `Push token ownership: ${allTokens.length} token record(s), ` +
+          `${owned.length} owned device(s); duplicates under older ` +
+          "accounts are ignored."
+        );
+      }
+      return owned;
+    })();
   }
+  return ownedTokensPromise;
+}
 
-  return tokens;
+async function getEmployeeTokens() {
+  const owned = await getOwnedTokens();
+  return owned.filter((entry) => entry.role === "employee");
 }
 
 /**
@@ -236,12 +263,13 @@ async function processShiftReminders(now = new Date()) {
 
   async function tokensForUser(userID) {
     if (!tokensByUserID.has(userID)) {
-      // Only remind people who still have an active profile; a deleted
-      // employee may leave pushTokens behind under a removed profile.
-      const profile = await db.collection("users").doc(userID).get();
+      // Owned tokens only, loaded from existing user profiles: a
+      // deleted employee's leftover tokens never load, and a device
+      // last claimed by someone else is not reminded for this user.
+      const owned = await getOwnedTokens();
       tokensByUserID.set(
         userID,
-        profile.exists ? await getUserTokens(userID) : []
+        owned.filter((entry) => entry.userID === userID)
       );
     }
     return tokensByUserID.get(userID);

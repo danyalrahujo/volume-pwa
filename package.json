@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test src/lib/time.test.js src/lib/employeeProvisioning.test.js src/lib/payroll.test.js src/lib/publications.test.js src/lib/i18n.test.js src/lib/nextShift.test.js src/lib/shiftReminders.test.js src/lib/rbac.test.js src/lib/shiftRequests.test.js",
+    "test": "node --test src/lib/time.test.js src/lib/employeeProvisioning.test.js src/lib/payroll.test.js src/lib/publications.test.js src/lib/i18n.test.js src/lib/nextShift.test.js src/lib/shiftReminders.test.js src/lib/rbac.test.js src/lib/shiftRequests.test.js src/lib/pushTokens.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
