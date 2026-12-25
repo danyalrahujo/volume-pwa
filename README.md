@@ -46,10 +46,29 @@ account before relying on a change.
 ## Employee identity
 
 Timetable records live in `employees`; logins live in Firebase Auth with a
-profile in `users/{uid}`. When a manager adds an employee, use the same
-email the employee signs in with. On first sign-in the app links the
-record by setting `employees/{id}.authUID` automatically (the rules allow
-only that one-field self-link).
+profile in `users/{uid}`.
+
+When a manager adds an employee with a name and email, the app provisions
+access automatically:
+
+1. It creates the Firebase Auth login on a secondary Firebase app instance,
+   so the manager stays signed in.
+2. It creates `users/{uid}` with role `employee`.
+3. It creates the `employees` record with `authUID` already linked, or links
+   an existing unlinked employee record with the same email.
+4. It emails the employee a Firebase password-reset link so they can choose
+   their own password. The manager never sees that password.
+
+If Firestore record creation fails after the login is created, the app
+deletes the just-created login so the manager can retry. If the email
+already has a Firebase Auth account, provisioning stops with an explanation:
+the client SDK cannot look up another account's UID by email, so an existing
+orphan login still needs an administrator to link it manually.
+
+Deleting an employee also deletes their employee profile and shifts,
+revoking app access. The client SDK cannot delete another user's Firebase
+Auth account, so that login may remain in Firebase Authentication with no
+VOLUME profile until an administrator removes or disables it there.
 
 ## Push notifications
 

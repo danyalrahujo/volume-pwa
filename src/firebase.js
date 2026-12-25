@@ -4,7 +4,7 @@ import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getMessaging, isSupported } from "firebase/messaging";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyDyijHPMZIIGkgfxnaDydwF-CHYBYj_v94",
   authDomain: "volume-c5c8d.firebaseapp.com",
   projectId: "volume-c5c8d",

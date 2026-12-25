@@ -18,7 +18,8 @@ import {
 } from "firebase/firestore";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { auth, db, messagingPromise } from "./firebase";
+import { auth, db, firebaseConfig, messagingPromise } from "./firebase";
+import { deleteApp, initializeApp } from "firebase/app";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import TimetableView from "./components/TimetableView.jsx";
 import EmployeesView from "./components/EmployeesView.jsx";
@@ -28,8 +29,13 @@ import ShiftPresetsView from "./components/ShiftPresets.jsx";
 import NotificationsView from "./components/NotificationsView.jsx";
 import ShiftEditor from "./components/ShiftEditor.jsx";
 import {
+  createUserWithEmailAndPassword,
+  deleteUser,
+  getAuth,
+  inMemoryPersistence,
   onAuthStateChanged,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signOut
 } from "firebase/auth";
@@ -41,6 +47,11 @@ import {
   shiftsOverlap,
   startOfDay
 } from "./lib/time.js";
+import {
+  generateTemporaryPassword,
+  isValidEmailAddress,
+  provisioningErrorMessage
+} from "./lib/employeeProvisioning.js";
 
 function isManagerProfile(profile) {
   return profile?.role === "manager";
@@ -134,6 +145,8 @@ const [notifications, setNotifications] =
     useState("");
     const [newEmployeeEmail, setNewEmployeeEmail] =
   useState("");
+  const [addingEmployee, setAddingEmployee] = useState(false);
+  const [appNotice, setAppNotice] = useState("");
     async function enablePushNotifications() {
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -1628,6 +1641,9 @@ async function rejectRequest(
   // ==========================================================
 
   async function addEmployee() {
+    if (addingEmployee) {
+      return;
+    }
     if (!isManagerProfile(profile)) {
       setError("Solo un manager può aggiungere dipendenti.");
       return;
@@ -1639,36 +1655,125 @@ async function rejectRequest(
     if (!cleanName || !cleanEmail) {
       return;
     }
-
-    const duplicate = employees.some(
-      (employee) =>
-        employee.email?.trim().toLowerCase() === cleanEmail
-    );
-    if (duplicate) {
-      setError("Esiste già un dipendente con questa email.");
+    if (!isValidEmailAddress(cleanEmail)) {
+      setError("Inserisci un indirizzo email valido.");
       return;
     }
 
+    const existingEmployee = employees.find(
+      (employee) =>
+        employee.email?.trim().toLowerCase() === cleanEmail
+    );
+    if (existingEmployee?.authUID) {
+      setError("Esiste già un dipendente con accesso per questa email.");
+      return;
+    }
+
+    setAddingEmployee(true);
+    setError("");
+    setAppNotice("");
+
+    // Create the login on a secondary Firebase app. Creating a user on the
+    // main auth instance would sign the manager out and sign the new
+    // employee in; the secondary app keeps the manager session untouched.
+    const provisioningApp = initializeApp(
+      firebaseConfig,
+      `employee-provisioning-${crypto.randomUUID()}`
+    );
+    const provisioningAuth = getAuth(provisioningApp);
+    let createdUser = null;
+    let recordsCreated = false;
+
     try {
-      const id = crypto.randomUUID();
-      await setDoc(doc(db, "employees", id), {
+      // Do not persist the new employee session on the manager's device.
+      await setPersistence(provisioningAuth, inMemoryPersistence);
+
+      const credential = await createUserWithEmailAndPassword(
+        provisioningAuth,
+        cleanEmail,
+        generateTemporaryPassword()
+      );
+      createdUser = credential.user;
+
+      // Profile + timetable record are written together. If an unlinked
+      // timetable employee already exists, link that record instead of
+      // creating a duplicate employee.
+      const batch = writeBatch(db);
+      batch.set(doc(db, "users", createdUser.uid), {
         name: cleanName,
         email: cleanEmail,
-        // Filled in automatically when the employee first signs in with
-        // this email address (see the self-link effect and Firestore Rules).
-        authUID: null,
-        createdAt: serverTimestamp()
+        role: "employee",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       });
 
-      setError("");
+      if (existingEmployee) {
+        batch.update(doc(db, "employees", existingEmployee.id), {
+          name: cleanName,
+          email: cleanEmail,
+          authUID: createdUser.uid,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        batch.set(doc(db, "employees", crypto.randomUUID()), {
+          name: cleanName,
+          email: cleanEmail,
+          authUID: createdUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+      recordsCreated = true;
+
+      let emailSent = true;
+      try {
+        await sendPasswordResetEmail(provisioningAuth, cleanEmail);
+      } catch (emailError) {
+        emailSent = false;
+        console.error("Set-password email error:", emailError);
+      }
+
       setNewEmployeeName("");
       setNewEmployeeEmail("");
       setShowAddEmployee(false);
+      setAppNotice(
+        emailSent
+          ? `Accesso creato per ${cleanName}. Abbiamo inviato a ${cleanEmail} un’email con il link per scegliere la password.`
+          : `Accesso creato per ${cleanName}, ma l’email non è stata inviata. Il dipendente può usare “Password dimenticata?” nella schermata di accesso.`
+      );
     } catch (err) {
-      console.error(err);
-      setError("Could not add employee.");
+      console.error("Employee provisioning error:", err);
+
+      // Roll back the login if Firestore records could not be created, so a
+      // retry does not collide with a half-created account.
+      if (createdUser && !recordsCreated) {
+        try {
+          await deleteUser(createdUser);
+        } catch (rollbackError) {
+          console.error("Provisioning rollback error:", rollbackError);
+          setError(
+            "Account creato ma profilo non completato. Contatta l’amministratore Firebase prima di riprovare con questa email."
+          );
+          return;
+        }
+      }
+      setError(provisioningErrorMessage(err));
+    } finally {
+      try {
+        await signOut(provisioningAuth);
+      } catch {
+        // The secondary session is in-memory only; nothing else to clean up.
+      }
+      try {
+        await deleteApp(provisioningApp);
+      } catch {
+        // Ignore cleanup failures; the provisioning result already stands.
+      }
+      setAddingEmployee(false);
     }
   }
+
 
   // ==========================================================
   // DELETE EMPLOYEE
@@ -1684,18 +1789,16 @@ async function rejectRequest(
       );
 
     let message =
-      `Delete ${employee.name}?`;
+      `Eliminare ${employee.name}? Verrà rimosso anche il suo accesso all’app.`;
 
     if (
       employeeShifts.length > 0
     ) {
 
       message +=
-        `\n\nThis employee has ${employeeShifts.length} shift${
-          employeeShifts.length === 1
-            ? ""
-            : "s"
-        }. Those shifts will also be deleted.`;
+        `\n\nQuesto dipendente ha ${employeeShifts.length} turn${
+          employeeShifts.length === 1 ? "o" : "i"
+        }. Anche i turni verranno eliminati.`;
     }
 
     const confirmed =
@@ -1711,6 +1814,21 @@ async function rejectRequest(
         ...employeeShifts.map((shift) => doc(db, "shifts", shift.id))
       ];
 
+      // Removing the profile revokes app access. The Firebase Auth account
+      // itself cannot be deleted for another user from the client SDK, so
+      // it may remain as an orphan login with no VOLUME profile. Never
+      // delete a manager profile through employee deletion.
+      if (employee.authUID) {
+        const profileRef = doc(db, "users", employee.authUID);
+        const profileSnapshot = await getDoc(profileRef);
+        if (
+          profileSnapshot.exists() &&
+          profileSnapshot.data().role === "employee"
+        ) {
+          refs.push(profileRef);
+        }
+      }
+
       // Firestore batches hold at most 500 writes; chunk below that.
       for (let index = 0; index < refs.length; index += 450) {
         const batch = writeBatch(db);
@@ -1725,7 +1843,7 @@ async function rejectRequest(
       console.error(err);
 
       setError(
-        "Could not delete employee."
+        "Impossibile eliminare il dipendente."
       );
     }
   }
@@ -1948,6 +2066,19 @@ async function rejectRequest(
         </div>
       )}
 
+      {appNotice && (
+        <div className="success-message app-notice" role="status">
+          <span>{appNotice}</span>
+          <button
+            type="button"
+            aria-label="Chiudi messaggio"
+            onClick={() => setAppNotice("")}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* NAVIGATION */}
 
       <nav className="main-navigation">
@@ -2092,6 +2223,7 @@ setNewEmployeeEmail={
           addEmployee={
             addEmployee
           }
+          addingEmployee={addingEmployee}
           deleteEmployee={
             deleteEmployee
           }

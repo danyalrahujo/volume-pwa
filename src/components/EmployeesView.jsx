@@ -15,6 +15,7 @@ export default function EmployeesView({
   newEmployeeEmail,
   setNewEmployeeEmail,
   addEmployee,
+  addingEmployee,
   deleteEmployee
 }) {
 
@@ -171,7 +172,7 @@ export default function EmployeesView({
                 </h2>
 
                 <p>
-                  Aggiungere un dipendente all'orario VOLUME.
+                  L’accesso verrà creato automaticamente e il dipendente riceverà un’email per scegliere la password.
                 </p>
 
               </div>
@@ -185,6 +186,7 @@ export default function EmployeesView({
                   );
 
                   setNewEmployeeName("");
+                  setNewEmployeeEmail("");
 
                 }}
               >
@@ -212,6 +214,7 @@ export default function EmployeesView({
                     )
                   }
                   autoFocus
+                  disabled={addingEmployee}
                 />
 
               </label>
@@ -230,6 +233,7 @@ export default function EmployeesView({
         event.target.value
       )
     }
+    disabled={addingEmployee}
   />
 
 </label>
@@ -243,6 +247,7 @@ export default function EmployeesView({
 
                   <button
                     className="secondary-button"
+                    disabled={addingEmployee}
                     onClick={() => {
 
                       setShowAddEmployee(
@@ -250,6 +255,7 @@ export default function EmployeesView({
                       );
 
                       setNewEmployeeName("");
+                      setNewEmployeeEmail("");
 
                     }}
                   >
@@ -259,6 +265,7 @@ export default function EmployeesView({
                   <button
                     className="primary-button"
                     disabled={
+  addingEmployee ||
   !newEmployeeName.trim() ||
   !newEmployeeEmail.trim()
 }
@@ -266,7 +273,9 @@ export default function EmployeesView({
                       addEmployee
                     }
                   >
-                    Aggiungi dipendente
+                    {addingEmployee
+                      ? "Creazione accesso..."
+                      : "Aggiungi e crea accesso"}
                   </button>
 
                 </div>
