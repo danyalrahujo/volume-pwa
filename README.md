@@ -107,6 +107,15 @@ workflow runs every five minutes, sends FCM notifications to employee
 devices, removes stale tokens, and marks the publication as sent. It
 needs the `FIREBASE_SERVICE_ACCOUNT` repository secret.
 
+A device has one FCM token, shared by whoever signs in on it. The
+token follows the last signed-in user: signing in with notification
+permission already granted re-registers the token under that user, and
+signing out removes it from the departing user. The notification
+script also resolves ownership globally (most recently updated record
+wins), so personal shift reminders go only to the device's current
+owner, while timetable publications still go to all employees (one
+copy per device).
+
 ## Next-shift card & shift reminders
 
 The timetable tab opens with a card for the signed-in user's own

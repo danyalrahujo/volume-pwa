@@ -278,6 +278,7 @@ const [notifications, setNotifications] =
     useState(null);
   const employeeLinkAttemptRef = useRef("");
   const legacyUpgradeAttemptRef = useRef("");
+  const pushClaimAttemptRef = useRef("");
     useEffect(() => {
   const handleServiceWorkerMessage = (event) => {
     if (event.data?.type === "VOLUME_NOTIFICATION_OPEN") {
@@ -377,7 +378,55 @@ const [notifications, setNotifications] =
       typeof Notification !== "undefined" &&
       Notification.permission === "granted"
   );
-    async function enablePushNotifications() {
+  // One device has one FCM token, shared by whoever signs in on it.
+  // Registering it under the current user (fresh updatedAt) claims the
+  // device for them; the notification script sends personal reminders
+  // only to the token's most recent owner, so a shared device does not
+  // receive every previous user's reminders.
+  async function getDevicePushToken() {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      return { token: null, unsupported: "device" };
+    }
+
+    const messaging = await messagingPromise;
+    if (!messaging) {
+      return { token: null, unsupported: "browser" };
+    }
+
+    const registration = await navigator.serviceWorker.register(
+      `${import.meta.env.BASE_URL}firebase-messaging-sw.js`
+    );
+
+    const token = await getToken(messaging, {
+      vapidKey: "BNubueUytLgOiGi5nKi9X7cnpv-GwgQGAHoVjTFc-O_pTrMXz7tms67L5GkzXlAbPwBfBegnDvQ6xCAzrIaHeO4",
+      serviceWorkerRegistration: registration
+    });
+
+    return { token: token || null, unsupported: null };
+  }
+
+  async function registerPushToken(uid) {
+    const result = await getDevicePushToken();
+    if (!result.token) {
+      return result;
+    }
+
+    await setDoc(
+      doc(db, "users", uid, "pushTokens", encodeURIComponent(result.token)),
+      {
+        token: result.token,
+        platform: "web",
+        userAgent: navigator.userAgent,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    return result;
+  }
+
+  async function enablePushNotifications() {
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator)) {
         setError(t("push.unsupportedDevice"));
@@ -398,39 +447,12 @@ const [notifications, setNotifications] =
         return;
       }
 
-      const registration = await navigator.serviceWorker.register(
-        `${import.meta.env.BASE_URL}firebase-messaging-sw.js`
-      );
-
-      const token = await getToken(messaging, {
-        vapidKey: "BNubueUytLgOiGi5nKi9X7cnpv-GwgQGAHoVjTFc-O_pTrMXz7tms67L5GkzXlAbPwBfBegnDvQ6xCAzrIaHeO4",
-        serviceWorkerRegistration: registration
-      });
+      const { token } = await registerPushToken(user.uid);
 
       if (!token) {
         setError(t("push.tokenFailed"));
         return;
       }
-
-      await setDoc(
-        doc(
-          db,
-          "users",
-          user.uid,
-          "pushTokens",
-          encodeURIComponent(token)
-        ),
-        {
-          token,
-          platform: "web",
-          userAgent: navigator.userAgent,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        },
-        {
-          merge: true
-        }
-      );
 
       setError("");
       setPushGranted(true);
@@ -443,6 +465,36 @@ const [notifications, setNotifications] =
       setError(t("push.setupFailed"));
     }
   }
+
+  // Silently claim this device for the signed-in user when notification
+  // permission was already granted (e.g. enabled under a previous
+  // account on the same browser). Runs once per sign-in; failures are
+  // ignored so they never block using the app.
+  useEffect(() => {
+    if (
+      !user ||
+      !profile ||
+      typeof Notification === "undefined" ||
+      Notification.permission !== "granted" ||
+      pushClaimAttemptRef.current === user.uid
+    ) {
+      return;
+    }
+    pushClaimAttemptRef.current = user.uid;
+
+    registerPushToken(user.uid)
+      .then(({ token }) => {
+        if (token) {
+          setPushGranted(true);
+        }
+      })
+      .catch((err) => {
+        console.warn("Push token claim skipped:", err);
+      });
+    // registerPushToken is recreated each render; the ref guard makes
+    // this run once per uid.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, profile]);
 
   // ==========================================================
   // AUTH
@@ -471,6 +523,7 @@ const [notifications, setNotifications] =
           setNotifications([]);
           setActiveTab(null);
           legacyUpgradeAttemptRef.current = "";
+          pushClaimAttemptRef.current = "";
           setLoading(false);
           return;
         }
@@ -1182,6 +1235,36 @@ useEffect(() => {
   async function handleSignOut() {
 
     try {
+      // Best-effort: remove this device's token from the current user
+      // so the next person on this browser does not receive their
+      // personal reminders. Never block sign-out on it.
+      if (
+        user &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          const { token } = await Promise.race([
+            getDevicePushToken(),
+            new Promise((resolve) =>
+              setTimeout(() => resolve({ token: null }), 3000)
+            )
+          ]);
+          if (token) {
+            await deleteDoc(
+              doc(
+                db,
+                "users",
+                user.uid,
+                "pushTokens",
+                encodeURIComponent(token)
+              )
+            );
+          }
+        } catch (err) {
+          console.warn("Push token removal on sign-out skipped:", err);
+        }
+      }
 
       await signOut(auth);
 
