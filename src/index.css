@@ -2269,7 +2269,8 @@ button:disabled {
     justify-content: center;
   }
 }
-.app-error {
+.app-error,
+.app-notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2277,7 +2278,8 @@ button:disabled {
   margin: 12px 16px 0;
 }
 
-.app-error button {
+.app-error button,
+.app-notice button {
   border: 0;
   background: transparent;
   color: inherit;
