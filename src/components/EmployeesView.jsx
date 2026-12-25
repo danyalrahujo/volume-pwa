@@ -14,6 +14,10 @@ export default function EmployeesView({
   setNewEmployeeName,
   newEmployeeEmail,
   setNewEmployeeEmail,
+  newEmployeePayType,
+  setNewEmployeePayType,
+  newEmployeeHourlyRate,
+  setNewEmployeeHourlyRate,
   addEmployee,
   addingEmployee,
   deleteEmployee
@@ -187,6 +191,8 @@ export default function EmployeesView({
 
                   setNewEmployeeName("");
                   setNewEmployeeEmail("");
+                  setNewEmployeePayType("shift");
+                  setNewEmployeeHourlyRate("");
 
                 }}
               >
@@ -238,6 +244,41 @@ export default function EmployeesView({
 
 </label>
 
+              <label>
+                Modalità di retribuzione
+                <select
+                  value={newEmployeePayType}
+                  onChange={(event) =>
+                    setNewEmployeePayType(event.target.value)
+                  }
+                  disabled={addingEmployee}
+                >
+                  <option value="shift">
+                    A turno (predefinito: mezzo / intero)
+                  </option>
+                  <option value="hourly">
+                    Tariffa oraria (€/ora)
+                  </option>
+                </select>
+              </label>
+
+              {newEmployeePayType === "hourly" && (
+                <label>
+                  Paga oraria (€ / ora)
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    placeholder="Es. 10.00"
+                    value={newEmployeeHourlyRate}
+                    onChange={(event) =>
+                      setNewEmployeeHourlyRate(event.target.value)
+                    }
+                    disabled={addingEmployee}
+                  />
+                </label>
+              )}
+
 
               <div className="form-actions">
 
@@ -256,6 +297,8 @@ export default function EmployeesView({
 
                       setNewEmployeeName("");
                       setNewEmployeeEmail("");
+                      setNewEmployeePayType("shift");
+                      setNewEmployeeHourlyRate("");
 
                     }}
                   >
@@ -267,7 +310,11 @@ export default function EmployeesView({
                     disabled={
   addingEmployee ||
   !newEmployeeName.trim() ||
-  !newEmployeeEmail.trim()
+  !newEmployeeEmail.trim() ||
+  (
+    newEmployeePayType === "hourly" &&
+    (!newEmployeeHourlyRate.trim() || Number(newEmployeeHourlyRate) <= 0)
+  )
 }
                     onClick={
                       addEmployee

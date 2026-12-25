@@ -77,3 +77,34 @@ Publishing a timetable creates a `publications` document with
 workflow runs every five minutes, sends FCM notifications to employee
 devices, removes stale tokens, and marks the publication as sent. It
 needs the `FIREBASE_SERVICE_ACCOUNT` repository secret.
+
+## Payroll & automated invoice emails (manager only)
+
+The **Stipendi** tab is only visible to managers:
+
+- **Automatic pay calculation:** defaults to half shift (`≤ 6 h` = `€ 50,00`)
+  and full shift (`> 6 h`, e.g. `9 h` = `€ 70,00`). Managers can adjust the
+  default threshold/rates and configure any employee with custom shift rates
+  or a dedicated **hourly rate (`€/ora`)** (also available when adding a new
+  employee).
+- **Periods:** supports both monthly navigation and custom date ranges
+  (weekly, last 14 days, or any custom start/end date).
+- **PDF invoices:** marking an employee as paid generates a detailed A4 PDF
+  invoice with shift-by-shift work dates, times, departments, hours, and
+  totals without storing payment history in Firestore.
+- **Free automated email delivery:** clicking **Invia automaticamente via
+  Email** queues an invoice in `payrollEmailQueue`. The
+  `process-payroll-emails` GitHub Actions workflow generates the PDF, emails
+  it to the employee with the PDF attached, and deletes the queue item after
+  delivery. To enable automated emailing:
+  1. Deploy the updated `firestore.rules` to Firebase.
+  2. In GitHub → Settings → Secrets and variables → Actions, add either:
+     - **Free Gmail SMTP (recommended, 500 emails/day free):** `SMTP_USER`
+       (your Gmail address) and `SMTP_PASS` (a Google App Password). Optional:
+       `SMTP_HOST` (default `smtp.gmail.com`), `SMTP_PORT` (default `465`),
+       `SMTP_FROM`.
+     - **Or Resend free tier (3,000 emails/month free):** `RESEND_API_KEY`
+       and optional `RESEND_FROM`.
+  - Without secrets configured, managers can still download the PDF and use
+    **Condividi / Apri Email** (native Share with PDF on mobile, or PDF
+    download + pre-filled email on desktop).
