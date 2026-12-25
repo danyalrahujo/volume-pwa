@@ -17,7 +17,7 @@ import {
   writeBatch
 } from "firebase/firestore";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { auth, db, firebaseConfig, messagingPromise } from "./firebase";
 import { deleteApp, initializeApp } from "firebase/app";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -75,7 +75,6 @@ const [notifications, setNotifications] =
   useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [dataLoading, setDataLoading] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -147,6 +146,11 @@ const [notifications, setNotifications] =
   useState("");
   const [addingEmployee, setAddingEmployee] = useState(false);
   const [appNotice, setAppNotice] = useState("");
+  const [pushGranted, setPushGranted] = useState(
+    () =>
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+  );
     async function enablePushNotifications() {
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -203,6 +207,8 @@ const [notifications, setNotifications] =
       );
 
       setError("");
+      setPushGranted(true);
+      setAppNotice("Notifiche attivate su questo dispositivo.");
     } catch (error) {
       console.error(
         "Push notification setup error:",
@@ -250,13 +256,13 @@ const [notifications, setNotifications] =
               setError("");
             } else {
               setProfile(null);
-              setError("Your VOLUME profile was not found.");
+              setError("Il tuo profilo VOLUME non è stato trovato o non è più attivo.");
             }
             setLoading(false);
           },
           (err) => {
             console.error("Profile error:", err);
-            setError("Could not load your VOLUME profile.");
+            setError("Impossibile caricare il tuo profilo VOLUME.");
             setLoading(false);
           }
         );
@@ -278,11 +284,9 @@ const [notifications, setNotifications] =
 
   useEffect(() => {
 
-    if (!user) {
+    if (!user || !profile) {
       return;
     }
-
-    setDataLoading(true);
 
     const employeesQuery =
       query(
@@ -318,7 +322,6 @@ authUID:
             );
 
           setEmployees(loaded);
-          setDataLoading(false);
         },
         (err) => {
 
@@ -328,16 +331,14 @@ authUID:
           );
 
           setError(
-            "Could not load employees."
+            "Impossibile caricare i dipendenti."
           );
-
-          setDataLoading(false);
         }
       );
 
     return () => unsubscribe();
 
-  }, [user]);
+  }, [user, profile]);
 
 
   // Link a signed-in employee to their timetable record by email, once.
@@ -762,8 +763,7 @@ useEffect(() => {
 }, [user, profile]);
 useEffect(() => {
 
-  if (!user) {
-    setNotifications([]);
+  if (!user || !profile) {
     return;
   }
 
@@ -818,39 +818,7 @@ useEffect(() => {
 
   return () => unsubscribe();
 
-}, [user]);
-
-
-  // ==========================================================
-  // MONTH DATES
-  // ==========================================================
-
-  const monthDates = useMemo(() => {
-
-    const year =
-      month.getFullYear();
-
-    const monthNumber =
-      month.getMonth();
-
-    const days =
-      new Date(
-        year,
-        monthNumber + 1,
-        0
-      ).getDate();
-
-    return Array.from(
-      { length: days },
-      (_, index) =>
-        new Date(
-          year,
-          monthNumber,
-          index + 1
-        )
-    );
-
-  }, [month]);
+}, [user, profile]);
 
 
   // ==========================================================
@@ -1105,7 +1073,7 @@ useEffect(() => {
 
     const confirmed =
       window.confirm(
-        "Delete this shift?"
+        "Eliminare questo turno?"
       );
 
     if (!confirmed) {
@@ -1130,7 +1098,7 @@ useEffect(() => {
       console.error(err);
 
       setError(
-        "Could not delete shift."
+        "Impossibile eliminare il turno."
       );
     }
   }
@@ -1317,7 +1285,7 @@ async function createDayOffRequest({
     if (duplicateRequest) {
 
       setError(
-        "You already have a pending request for this shift."
+        "Hai già una richiesta in attesa per questo turno."
       );
 
       return;
@@ -1442,8 +1410,7 @@ async function approveRequest(
 
     if (!timetableEmployee) {
       throw new Error(
-        "Could not find this employee in the timetable. " +
-        "Link the employee record to their login email first."
+        "Impossibile trovare questo dipendente nell’orario. Collega prima la sua email di accesso."
       );
     }
 
@@ -1468,15 +1435,25 @@ async function approveRequest(
         request.proposedEnd === null
       ) {
         throw new Error(
-          "La richiesta di modifica del turno è un turno mancante o un orario richiesto."
+          "Alla richiesta di cambio turno manca il turno o il nuovo orario."
+        );
+      }
+
+      if (durationMinutes(request.proposedStart, request.proposedEnd) > 16 * 60) {
+        throw new Error(
+          "La durata richiesta supera le 16 ore. Controlla inizio e fine."
         );
       }
 
       const originalShift = shifts.find(
         (shift) => shift.id === request.shiftID
       );
+      if (!originalShift) {
+        throw new Error(
+          "Il turno originale non esiste più nell’orario."
+        );
+      }
       if (
-        originalShift &&
         shifts.some(
           (shift) =>
             shift.id !== originalShift.id &&
@@ -1565,7 +1542,7 @@ async function approveRequest(
     setError("");
   } catch (err) {
     console.error("Approve request error:", err);
-    setError(err.message || "Could not approve request.");
+    setError(err.message || "Impossibile approvare la richiesta.");
     throw err;
   }
 }
@@ -1628,7 +1605,7 @@ async function rejectRequest(
     );
 
     setError(
-      "Could not reject request."
+      "Impossibile rifiutare la richiesta."
     );
 
     throw err;
@@ -1992,8 +1969,37 @@ async function rejectRequest(
   }
 
 
+  if (!profile) {
+    return (
+      <div className="login-screen">
+        <div className="login-brand">
+          <h1>VOLUME</h1>
+          <p>Orario</p>
+        </div>
+
+        <div className="login-card">
+          <div className="error-message" role="alert">
+            {error ||
+              "Il tuo profilo VOLUME non è attivo. Contatta il manager per verificare l’accesso."}
+          </div>
+
+          <button
+            type="button"
+            className="login-submit"
+            onClick={handleSignOut}
+          >
+            Esci
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const isManager =
     profile?.role === "manager";
+
+  const currentEmployeeId =
+    employees.find((employee) => employee.authUID === user.uid)?.id || null;
 
 
   // ==========================================================
@@ -2021,10 +2027,11 @@ async function rejectRequest(
 
         <div className="user-area">
           <button
-  onClick={enablePushNotifications}
->
-  🔔 Attiva notifiche
-</button>
+            className={pushGranted ? "push-button-active" : undefined}
+            onClick={enablePushNotifications}
+          >
+            {pushGranted ? "🔔 Notifiche attive" : "🔔 Attiva notifiche"}
+          </button>
 
           <span>
             {profile?.name ||
@@ -2040,7 +2047,7 @@ async function rejectRequest(
           >
             {isManager
               ? "MANAGER"
-              : "EMPLOYEE"}
+              : "DIPENDENTE"}
           </span>
 
           <button
@@ -2181,16 +2188,14 @@ async function rejectRequest(
       {activeTab === "timetable" && (
 
         <TimetableView
-          month={month}
-          setMonth={setMonth}
-          monthDates={monthDates}
           employees={employees}
           shifts={shifts}
           isManager={isManager}
-          dataLoading={dataLoading}
-          profile={profile}
+          currentEmployeeId={currentEmployeeId}
           openAddShift={openAddShift}
           openEditShift={openEditShift}
+          onNotice={setAppNotice}
+          onError={setError}
         />
 
       )}

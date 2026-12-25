@@ -1,6 +1,7 @@
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
+import { buildPublicationNotification } from "../src/lib/publications.js";
 
 const serviceAccount = JSON.parse(
   process.env.FIREBASE_SERVICE_ACCOUNT
@@ -12,25 +13,6 @@ initializeApp({
 
 const db = getFirestore();
 const messaging = getMessaging();
-
-function formatPublicationPeriod(type) {
-  switch (type) {
-    case "this-week":
-      return "this week";
-
-    case "next-week":
-      return "next week";
-
-    case "next-2-weeks":
-      return "the next 2 weeks";
-
-    case "this-month":
-      return "this month";
-
-    default:
-      return "the selected period";
-  }
-}
 
 async function getEmployeeTokens() {
   const usersSnapshot = await db
@@ -88,7 +70,17 @@ async function processPublications() {
     const employeeTokens = await getEmployeeTokens();
 
     if (employeeTokens.length === 0) {
-      console.log("No employee push tokens found.");
+      console.log(
+        "No employee push tokens found. Marking pending publications as skipped so they do not pile up."
+      );
+      await Promise.all(
+        newPublications.map((publicationDoc) =>
+          publicationDoc.ref.update({
+            pushStatus: "skipped_no_tokens",
+            pushProcessedAt: Timestamp.now()
+          })
+        )
+      );
       return;
     }
 
@@ -98,10 +90,7 @@ async function processPublications() {
 
     for (const publicationDoc of newPublications) {
       const publication = publicationDoc.data();
-
-      const periodText = formatPublicationPeriod(
-        publication.type
-      );
+      const notification = buildPublicationNotification(publication.type);
 
       let successCount = 0;
       let failureCount = 0;
@@ -111,10 +100,7 @@ async function processPublications() {
         const chunk = employeeTokens.slice(index, index + 500);
         const response = await messaging.sendEachForMulticast({
           tokens: chunk.map((item) => item.token),
-          notification: {
-            title: "Timetable Published",
-            body: `The timetable for ${periodText} is now available.`
-          },
+          notification,
           data: {
             type: "timetable_published",
             publicationID: publicationDoc.id,
@@ -154,9 +140,9 @@ async function processPublications() {
       );
 
       await publicationDoc.ref.update({
-  pushStatus: "sent",
-  pushSentAt: Timestamp.now()
-});
+        pushStatus: "sent",
+        pushSentAt: Timestamp.now()
+      });
 
       console.log(
         `Publication ${publicationDoc.id} marked as notified.`
