@@ -28,37 +28,56 @@ function ShiftPresetEditor({
       preset?.end ?? 150
     );
 
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
   const presetDuration = durationMinutes(Number(start), Number(end));
   const presetTooLong = presetDuration > 16 * 60;
 
-  function save() {
+  async function save() {
+    if (saving) {
+      return;
+    }
 
     if (!name.trim()) {
-      alert("Inserisci il nome del turno.");
+      setFormError("Inserisci il nome del turno.");
       return;
     }
 
     if (presetTooLong) {
-      alert("La durata supera le 16 ore. Controlla inizio e fine.");
+      setFormError("La durata supera le 16 ore. Controlla inizio e fine.");
       return;
     }
 
-    onSave({
-      id: preset?.id,
-      name: name.trim(),
-      department,
-      start: Number(start),
-      end: Number(end),
-      active:
-        preset?.active !== false
-    });
-
+    setFormError("");
+    setSaving(true);
+    try {
+      await onSave({
+        id: preset?.id,
+        name: name.trim(),
+        department,
+        start: Number(start),
+        end: Number(end),
+        active: preset?.active !== false
+      });
+    } catch {
+      setFormError("Impossibile salvare il turno predefinito. Riprova.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="modal-overlay">
+    <div
+      className="modal-overlay"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !saving) {
+          onClose();
+        }
+      }}
+    >
 
-      <div className="modal">
+      <div className="modal" role="dialog" aria-modal="true">
 
         <div className="modal-header">
 
@@ -71,11 +90,19 @@ function ShiftPresetEditor({
           <button
             className="icon-button"
             onClick={onClose}
+            disabled={saving}
+            aria-label="Chiudi"
           >
             ✕
           </button>
 
         </div>
+
+        {formError && (
+          <div className="error-message" role="alert" style={{ marginBottom: "16px" }}>
+            {formError}
+          </div>
+        )}
 
         <div className="form-group">
 
@@ -197,6 +224,7 @@ function ShiftPresetEditor({
           <button
             className="secondary-button"
             onClick={onClose}
+            disabled={saving}
           >
             Annulla
           </button>
@@ -204,9 +232,9 @@ function ShiftPresetEditor({
           <button
             className="primary-button"
             onClick={save}
-            disabled={!name.trim() || presetTooLong}
+            disabled={saving || !name.trim() || presetTooLong}
           >
-            Salva
+            {saving ? "Salvataggio..." : "Salva"}
           </button>
 
         </div>

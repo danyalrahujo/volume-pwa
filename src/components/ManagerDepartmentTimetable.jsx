@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { collection, doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { durationText, minutesToTime, sameDay } from "../lib/time.js";
+import {
+  durationText,
+  formatDateInput,
+  minutesToTime,
+  sameDay
+} from "../lib/time.js";
 
 // MANAGER DEPARTMENT WEEKLY TIMETABLE
 // ============================================================
@@ -9,9 +14,12 @@ import { durationText, minutesToTime, sameDay } from "../lib/time.js";
 export default function ManagerDepartmentTimetable({
   shifts,
   employees,
+  currentEmployeeId = null,
   openAddShift,
   openEditShift,
-  isManager = true
+  isManager = true,
+  onNotice,
+  onError
 }) {
 
   const departments = [
@@ -39,7 +47,13 @@ const [shareFormat, setShareFormat] =
 
 const [isGeneratingExport, setIsGeneratingExport] =
   useState(false);
+const [isPublishing, setIsPublishing] = useState(false);
+
  async function publishTimetable() {
+  if (isPublishing) {
+    return;
+  }
+  setIsPublishing(true);
 
   try {
 
@@ -151,7 +165,9 @@ await publishBatch.commit();
 
     setShowPublishModal(false);
 
-    alert("Orario pubblicato");
+    if (onNotice) {
+      onNotice(`Orario pubblicato (${periodText}).`);
+    }
 
   } catch (error) {
 
@@ -160,9 +176,11 @@ await publishBatch.commit();
       error
     );
 
-    alert(
-      `Publish error: ${error.message}`
-    );
+    if (onError) {
+      onError("Impossibile pubblicare l’orario. Riprova.");
+    }
+  } finally {
+    setIsPublishing(false);
   }
 }
 function shareTimetableOnWhatsApp() {
@@ -251,7 +269,7 @@ function shareTimetableOnWhatsApp() {
       });
 
       const filePrefix =
-        `VOLUME-orario-${start.toISOString().slice(0, 10)}`;
+        `VOLUME-orario-${formatDateInput(start)}`;
 
       // Build one readable timetable for each weekly section.
       for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
@@ -483,7 +501,7 @@ function shareTimetableOnWhatsApp() {
 
           pdf.addImage(
             image,
-            "PNG",
+            "JPEG",
             (pageWidth - width) / 2,
             (pageHeight - height) / 2,
             width,
@@ -690,7 +708,7 @@ function shareTimetableOnWhatsApp() {
           item.id === employeeID
       );
 
-    return employee?.name || "Employee";
+    return employee?.name || "Dipendente";
   }
 
   function formatWeekTitle() {
@@ -741,7 +759,9 @@ function shareTimetableOnWhatsApp() {
           </h1>
 
           <p>
-            Gestisci i turni per dipartimento
+            {isManager
+              ? "Gestisci i turni per dipartimento"
+              : "Consulta i turni della settimana"}
           </p>
 
         </div>
@@ -888,11 +908,19 @@ function shareTimetableOnWhatsApp() {
 
                           <div className="shift-list">
 
-                            {dayShifts.map((shift) => (
+                            {dayShifts.map((shift) => {
+                              const isOwnShift =
+                                Boolean(currentEmployeeId) &&
+                                shift.employeeID === currentEmployeeId;
 
+                              return (
                               <button
                                 key={shift.id}
-                                className="shift-card"
+                                className={
+                                  isOwnShift
+                                    ? "shift-card own-shift"
+                                    : "shift-card"
+                                }
                                 onClick={() => {
                                   if (isManager) {
                                     openEditShift(shift);
@@ -915,8 +943,8 @@ function shareTimetableOnWhatsApp() {
                                   {durationText(shift.start, shift.end)}
                                 </small>
                               </button>
-
-                            ))}
+                              );
+                            })}
 
                             {isManager && (
                               <button
@@ -1116,16 +1144,28 @@ function shareTimetableOnWhatsApp() {
 )}
 {showPublishModal && (
 
-  <div className="modal-backdrop">
+  <div
+    className="modal-backdrop"
+    onClick={(event) => {
+      if (event.target === event.currentTarget && !isPublishing) {
+        setShowPublishModal(false);
+      }
+    }}
+  >
 
-    <div className="modal">
+    <div
+      className="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="publish-modal-title"
+    >
 
       <div className="modal-header">
 
         <div>
 
-          <h2>
-            Orario di pubblicazione
+          <h2 id="publish-modal-title">
+            Pubblica orario
           </h2>
 
           <p>
@@ -1136,6 +1176,8 @@ function shareTimetableOnWhatsApp() {
 
         <button
           className="close-button"
+          disabled={isPublishing}
+          aria-label="Chiudi"
           onClick={() =>
             setShowPublishModal(false)
           }
@@ -1153,6 +1195,7 @@ function shareTimetableOnWhatsApp() {
 
           <select
   value={publishPeriod}
+  disabled={isPublishing}
   onChange={(event) =>
     setPublishPeriod(
       event.target.value
@@ -1189,6 +1232,7 @@ function shareTimetableOnWhatsApp() {
 
             <button
               className="secondary-button"
+              disabled={isPublishing}
               onClick={() =>
                 setShowPublishModal(false)
               }
@@ -1198,9 +1242,10 @@ function shareTimetableOnWhatsApp() {
 
             <button
   className="primary-button"
+  disabled={isPublishing}
   onClick={publishTimetable}
 >
-  Pubblicare
+  {isPublishing ? "Pubblicazione..." : "Pubblica"}
 </button>
 
           </div>
