@@ -17,7 +17,7 @@ import {
   writeBatch
 } from "firebase/firestore";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { auth, db, firebaseConfig, messagingPromise } from "./firebase";
 import { deleteApp, initializeApp } from "firebase/app";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -28,6 +28,7 @@ import RequestsView from "./components/RequestsView.jsx";
 import ShiftPresetsView from "./components/ShiftPresets.jsx";
 import NotificationsView from "./components/NotificationsView.jsx";
 import PayrollView from "./components/PayrollView.jsx";
+import MyEarningsView from "./components/MyEarningsView.jsx";
 import ShiftEditor from "./components/ShiftEditor.jsx";
 import LanguageToggle from "./components/LanguageToggle.jsx";
 import { useLanguage } from "./lib/useLanguage.js";
@@ -199,6 +200,7 @@ const [notifications, setNotifications] =
   const [employeePayConfigs, setEmployeePayConfigs] = useState(
     () => loadLocalPayrollState().employees
   );
+  const [ownPayConfig, setOwnPayConfig] = useState({});
   const [payrollSyncWarning, setPayrollSyncWarning] = useState("");
   const [pushGranted, setPushGranted] = useState(
     () =>
@@ -875,49 +877,121 @@ useEffect(() => {
 }, [user, profile]);
 
 
+  const currentEmployee = useMemo(() => {
+    if (!user) {
+      return null;
+    }
+    const byUid = employees.find((item) => item.authUID === user.uid);
+    if (byUid) {
+      return byUid;
+    }
+    const cleanEmail = user.email?.trim().toLowerCase();
+    if (cleanEmail) {
+      const byEmail = employees.find(
+        (item) => item.email?.trim().toLowerCase() === cleanEmail
+      );
+      if (byEmail) {
+        return byEmail;
+      }
+    }
+    const cleanName = profile?.name?.trim().toLowerCase();
+    if (cleanName) {
+      const nameMatches = employees.filter(
+        (item) => item.name?.trim().toLowerCase() === cleanName
+      );
+      if (nameMatches.length === 1) {
+        return nameMatches[0];
+      }
+    }
+    return null;
+  }, [user, profile, employees]);
+
+
   // ==========================================================
-  // PAYROLL SETTINGS (MANAGER ONLY)
+  // PAYROLL SETTINGS
+  // Managers read all employee rate settings; employees only read
+  // default shift rates + their own rate doc (enforced by Firestore rules).
   // ==========================================================
 
   useEffect(() => {
-    if (!user || !isManagerProfile(profile)) {
+    if (!user || !profile) {
       return;
     }
 
-    const unsubscribe = onSnapshot(
-      collection(db, "payrollSettings"),
-      (snapshot) => {
-        let nextDefaults = loadLocalPayrollState().defaults;
-        const nextEmployees = {};
+    if (isManagerProfile(profile)) {
+      const unsubscribe = onSnapshot(
+        collection(db, "payrollSettings"),
+        (snapshot) => {
+          let nextDefaults = loadLocalPayrollState().defaults;
+          const nextEmployees = {};
 
-        snapshot.docs.forEach((document) => {
-          const data = document.data();
-          if (document.id === "defaults") {
-            nextDefaults = normalizePayrollDefaults(data);
-          } else if (document.id.startsWith("employee_")) {
-            const employeeId =
-              data.employeeId || document.id.slice("employee_".length);
-            nextEmployees[employeeId] = normalizeEmployeePayConfig(data);
+          snapshot.docs.forEach((document) => {
+            const data = document.data();
+            if (document.id === "defaults") {
+              nextDefaults = normalizePayrollDefaults(data);
+            } else if (document.id.startsWith("employee_")) {
+              const employeeId =
+                data.employeeId || document.id.slice("employee_".length);
+              nextEmployees[employeeId] = normalizeEmployeePayConfig(data);
+            }
+          });
+
+          setPayrollDefaults(nextDefaults);
+          setEmployeePayConfigs(nextEmployees);
+          saveLocalPayrollState(nextDefaults, nextEmployees);
+          setPayrollSyncWarning("");
+        },
+        (err) => {
+          console.warn("Payroll settings listener fallback to local:", err);
+          if (err?.code === "permission-denied") {
+            setPayrollSyncWarning(
+              "Le tariffe sono salvate in locale su questo dispositivo. Pubblica le nuove regole Firestore (firestore.rules) per sincronizzarle tra dispositivi e abilitare l’invio automatico delle email."
+            );
           }
-        });
-
-        setPayrollDefaults(nextDefaults);
-        setEmployeePayConfigs(nextEmployees);
-        saveLocalPayrollState(nextDefaults, nextEmployees);
-        setPayrollSyncWarning("");
-      },
-      (err) => {
-        console.warn("Payroll settings listener fallback to local:", err);
-        if (err?.code === "permission-denied") {
-          setPayrollSyncWarning(
-            "Le tariffe sono salvate in locale su questo dispositivo. Pubblica le nuove regole Firestore (firestore.rules) per sincronizzarle tra dispositivi e abilitare l’invio automatico delle email."
-          );
         }
+      );
+
+      return () => unsubscribe();
+    }
+
+    const unsubDefaults = onSnapshot(
+      doc(db, "payrollSettings", "defaults"),
+      (snapshot) => {
+        if (snapshot.exists()) {
+          setPayrollDefaults(normalizePayrollDefaults(snapshot.data()));
+        } else {
+          setPayrollDefaults(DEFAULT_PAYROLL_SETTINGS);
+        }
+      },
+      () => {
+        setPayrollDefaults(DEFAULT_PAYROLL_SETTINGS);
       }
     );
 
-    return () => unsubscribe();
-  }, [user, profile]);
+    let unsubOwn = null;
+    if (currentEmployee?.id) {
+      unsubOwn = onSnapshot(
+        doc(db, "payrollSettings", `employee_${currentEmployee.id}`),
+        (snapshot) => {
+          if (snapshot.exists()) {
+            setOwnPayConfig(normalizeEmployeePayConfig(snapshot.data()));
+          } else {
+            setOwnPayConfig({});
+          }
+        },
+        () => {
+          setOwnPayConfig({});
+        }
+      );
+    }
+
+    return () => {
+      unsubDefaults();
+      if (unsubOwn) {
+        unsubOwn();
+      }
+    };
+  }, [user, profile, currentEmployee?.id]);
 
 
   // ==========================================================
@@ -1711,7 +1785,11 @@ async function rejectRequest(
     }
   }
 
-  async function saveEmployeePayConfig(employeeId, nextConfig) {
+  async function saveEmployeePayConfig(
+    employeeId,
+    nextConfig,
+    authUIDOverride = undefined
+  ) {
     if (!isManagerProfile(profile) || !employeeId) {
       return;
     }
@@ -1723,11 +1801,18 @@ async function rejectRequest(
     setEmployeePayConfigs(updatedMap);
     saveLocalPayrollState(payrollDefaults, updatedMap);
 
+    const matchedEmployee = employees.find((item) => item.id === employeeId);
+    const targetAuthUID =
+      authUIDOverride !== undefined
+        ? authUIDOverride
+        : matchedEmployee?.authUID || null;
+
     try {
       await setDoc(
         doc(db, "payrollSettings", `employee_${employeeId}`),
         {
           employeeId,
+          authUID: targetAuthUID,
           ...normalized,
           updatedAt: serverTimestamp()
         },
@@ -1876,13 +1961,17 @@ async function rejectRequest(
       recordsCreated = true;
 
       if (newEmployeePayType === "hourly") {
-        await saveEmployeePayConfig(targetEmployeeId, {
-          payType: "hourly",
-          hourlyRate: cleanHourlyRate,
-          halfShiftPay: null,
-          fullShiftPay: null,
-          halfShiftMaxHours: null
-        });
+        await saveEmployeePayConfig(
+          targetEmployeeId,
+          {
+            payType: "hourly",
+            hourlyRate: cleanHourlyRate,
+            halfShiftPay: null,
+            fullShiftPay: null,
+            halfShiftMaxHours: null
+          },
+          createdUser.uid
+        );
       }
 
       let emailSent = true;
@@ -2231,8 +2320,13 @@ async function rejectRequest(
   const isManager =
     profile?.role === "manager";
 
-  const currentEmployeeId =
-    employees.find((employee) => employee.authUID === user.uid)?.id || null;
+  const currentEmployeeId = currentEmployee?.id || null;
+
+  const managerOnlyTabs = ["employees", "hours", "payroll", "shiftPresets"];
+  const visibleTab =
+    !isManager && managerOnlyTabs.includes(activeTab)
+      ? "timetable"
+      : activeTab;
 
 
   // ==========================================================
@@ -2262,13 +2356,21 @@ async function rejectRequest(
           <LanguageToggle />
 
           <button
-            className={pushGranted ? "push-button-active" : undefined}
+            className={
+              pushGranted
+                ? "top-bar-push-btn push-button-active"
+                : "top-bar-push-btn"
+            }
             onClick={enablePushNotifications}
+            title={pushGranted ? t("push.activeLabel") : t("push.enableLabel")}
           >
-            {pushGranted ? t("push.active") : t("push.enable")}
+            <span className="btn-icon" aria-hidden="true">🔔</span>
+            <span className="btn-label">
+              {pushGranted ? t("push.activeLabel") : t("push.enableLabel")}
+            </span>
           </button>
 
-          <span>
+          <span className="user-display-name">
             {profile?.name ||
               user.email}
           </span>
@@ -2286,6 +2388,7 @@ async function rejectRequest(
           </span>
 
           <button
+            className="top-bar-signout-btn"
             onClick={handleSignOut}
           >
             {t("common.signOut")}
@@ -2321,123 +2424,130 @@ async function rejectRequest(
         </div>
       )}
 
-      {/* NAVIGATION */}
+      {/* NAVIGATION (Desktop top bar / Mobile native bottom tab bar) */}
 
-      <nav className="main-navigation">
+      <nav
+        className={
+          isManager
+            ? "main-navigation manager-nav"
+            : "main-navigation employee-nav"
+        }
+        aria-label={t("nav.mainAria")}
+      >
 
         <button
           className={
-            activeTab === "timetable"
+            visibleTab === "timetable"
               ? "nav-button active"
               : "nav-button"
           }
-          onClick={() =>
-            setActiveTab(
-              "timetable"
-            )
-          }
+          onClick={() => setActiveTab("timetable")}
         >
-          {t("nav.timetable")}
+          <span className="nav-icon" aria-hidden="true">📅</span>
+          <span className="nav-label">{t("nav.labelTimetable")}</span>
+        </button>
+
+        {!isManager && (
+          <button
+            className={
+              visibleTab === "earnings"
+                ? "nav-button active"
+                : "nav-button"
+            }
+            onClick={() => setActiveTab("earnings")}
+          >
+            <span className="nav-icon" aria-hidden="true">💶</span>
+            <span className="nav-label">{t("nav.labelEarnings")}</span>
+          </button>
+        )}
+
+        {isManager && (
+          <button
+            className={
+              visibleTab === "employees"
+                ? "nav-button active"
+                : "nav-button"
+            }
+            onClick={() => setActiveTab("employees")}
+          >
+            <span className="nav-icon" aria-hidden="true">👥</span>
+            <span className="nav-label">{t("nav.labelEmployees")}</span>
+          </button>
+        )}
+
+        {isManager && (
+          <button
+            className={
+              visibleTab === "hours"
+                ? "nav-button active"
+                : "nav-button"
+            }
+            onClick={() => setActiveTab("hours")}
+          >
+            <span className="nav-icon" aria-hidden="true">⏱</span>
+            <span className="nav-label">{t("nav.labelHours")}</span>
+          </button>
+        )}
+
+        {isManager && (
+          <button
+            className={
+              visibleTab === "payroll"
+                ? "nav-button active"
+                : "nav-button"
+            }
+            onClick={() => setActiveTab("payroll")}
+          >
+            <span className="nav-icon" aria-hidden="true">💶</span>
+            <span className="nav-label">{t("nav.labelPayroll")}</span>
+          </button>
+        )}
+
+        <button
+          className={
+            visibleTab === "requests"
+              ? "nav-button active"
+              : "nav-button"
+          }
+          onClick={() => setActiveTab("requests")}
+        >
+          <span className="nav-icon" aria-hidden="true">🔄</span>
+          <span className="nav-label">{t("nav.labelRequests")}</span>
         </button>
 
         <button
           className={
-            activeTab === "employees"
+            visibleTab === "notifications"
               ? "nav-button active"
               : "nav-button"
           }
-          onClick={() =>
-            setActiveTab(
-              "employees"
-            )
-          }
+          onClick={() => setActiveTab("notifications")}
         >
-          {t("nav.employees")}
+          <span className="nav-icon" aria-hidden="true">🔔</span>
+          <span className="nav-label">{t("nav.labelNotifications")}</span>
         </button>
 
-        <button
-          className={
-            activeTab === "hours"
-              ? "nav-button active"
-              : "nav-button"
-          }
-          onClick={() =>
-            setActiveTab("hours")
-          }
-        >
-          {t("nav.hours")}
-        </button>
-
-        <button
-          className={
-            activeTab === "requests"
-              ? "nav-button active"
-              : "nav-button"
-          }
-          onClick={() =>
-            setActiveTab(
-              "requests"
-            )
-          }
-        >
-          {t("nav.requests")}
-        </button>
-        <button
-  className={
-    activeTab === "notifications"
-      ? "nav-button active"
-      : "nav-button"
-  }
-  onClick={() =>
-    setActiveTab(
-      "notifications"
-    )
-  }
->
-  {t("nav.notifications")}
-</button>
-
-{isManager && (
-  <button
-    className={
-      activeTab === "payroll"
-        ? "nav-button active"
-        : "nav-button"
-    }
-    onClick={() =>
-      setActiveTab(
-        "payroll"
-      )
-    }
-  >
-    {t("nav.payroll")}
-  </button>
-)}
-
-{isManager && (
-  <button
-    className={
-      activeTab === "shiftPresets"
-        ? "nav-button active"
-        : "nav-button"
-    }
-    onClick={() =>
-      setActiveTab(
-        "shiftPresets"
-      )
-    }
-  >
-    {t("nav.presets")}
-  </button>
-)}
+        {isManager && (
+          <button
+            className={
+              visibleTab === "shiftPresets"
+                ? "nav-button active"
+                : "nav-button"
+            }
+            onClick={() => setActiveTab("shiftPresets")}
+          >
+            <span className="nav-icon" aria-hidden="true">⚙️</span>
+            <span className="nav-label">{t("nav.labelPresets")}</span>
+          </button>
+        )}
 
       </nav>
 
 
       {/* CONTENT */}
 
-      <ErrorBoundary key={activeTab}>
-      {activeTab === "timetable" && (
+      <ErrorBoundary key={visibleTab}>
+      {visibleTab === "timetable" && (
 
         <TimetableView
           employees={employees}
@@ -2453,7 +2563,21 @@ async function rejectRequest(
       )}
 
 
-      {activeTab === "employees" && (
+      {visibleTab === "earnings" && !isManager && (
+
+        <MyEarningsView
+          month={month}
+          setMonth={setMonth}
+          employee={currentEmployee}
+          shifts={shifts}
+          payrollDefaults={payrollDefaults}
+          employeePayConfig={ownPayConfig}
+        />
+
+      )}
+
+
+      {visibleTab === "employees" && isManager && (
 
         <EmployeesView
           employees={employees}
@@ -2493,7 +2617,7 @@ setNewEmployeeEmail={
       )}
 
 
-      {activeTab === "hours" && (
+      {visibleTab === "hours" && isManager && (
 
         <HoursView
           month={month}
@@ -2505,7 +2629,7 @@ setNewEmployeeEmail={
       )}
 
 
-      {activeTab === "requests" && (
+      {visibleTab === "requests" && (
 
  <RequestsView
   isManager={isManager}
@@ -2527,7 +2651,7 @@ setNewEmployeeEmail={
 
 )}
 
-{activeTab === "payroll" && isManager && (
+{visibleTab === "payroll" && isManager && (
   <PayrollView
     month={month}
     setMonth={setMonth}
@@ -2542,7 +2666,7 @@ setNewEmployeeEmail={
   />
 )}
 
-{activeTab === "shiftPresets" && isManager && (
+{visibleTab === "shiftPresets" && isManager && (
   <ShiftPresetsView
     shiftPresets={shiftPresets}
     onAddPreset={addPreset}
@@ -2552,7 +2676,7 @@ setNewEmployeeEmail={
 )}
 
 
-{activeTab === "notifications" && (
+{visibleTab === "notifications" && (
 
   <NotificationsView
     notifications={notifications}
