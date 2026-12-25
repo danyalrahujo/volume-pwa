@@ -76,6 +76,13 @@ import {
   normalizeEmployeePayConfig,
   normalizePayrollDefaults
 } from "./lib/payroll.js";
+import {
+  isShiftUpcoming,
+  normalizeShiftForWrite,
+  validateDayOffApproval,
+  validateShiftChangeProposal,
+  validateShiftSwapProposal
+} from "./lib/shiftRequests.js";
 
 const PAYROLL_STORAGE_KEY = "volume.payrollSettings.v1";
 
@@ -109,6 +116,80 @@ function saveLocalPayrollState(defaults, employeesMap) {
     );
   } catch {
     // Ignore storage quota / private mode errors.
+  }
+}
+
+function mapRequestDoc(document) {
+  const data = document.data();
+  return {
+    id: document.id,
+    employeeID: data.employeeID,
+    type: data.type || "Day Off",
+    shiftID: data.shiftID || null,
+    requestedDate: data.requestedDate?.toDate() || null,
+    originalStart: data.originalStart ?? null,
+    originalEnd: data.originalEnd ?? null,
+    originalDepartment: data.originalDepartment || null,
+    proposedStart: data.proposedStart ?? null,
+    proposedEnd: data.proposedEnd ?? null,
+    replacementEmployeeID: data.replacementEmployeeID || null,
+    replacementShiftID: data.replacementShiftID || null,
+    replacementDate: data.replacementDate?.toDate() || null,
+    replacementStart: data.replacementStart ?? null,
+    replacementEnd: data.replacementEnd ?? null,
+    replacementDepartment: data.replacementDepartment || null,
+    reason: data.reason || "",
+    status: data.status || "pending",
+    createdAt: data.createdAt?.toDate() || new Date(),
+    reviewedAt: data.reviewedAt?.toDate() || null,
+    managerComment: data.managerComment || ""
+  };
+}
+
+function parseLiveShiftDoc(snapshot) {
+  if (!snapshot?.exists()) {
+    return null;
+  }
+  const data = snapshot.data();
+  return {
+    id: snapshot.id,
+    employeeID: data.employeeID,
+    date: data.date?.toDate() || new Date(),
+    start: Number(data.start ?? 780),
+    end: Number(data.end ?? 1320),
+    department: data.department || "Bar",
+    departments:
+      Array.isArray(data.departments) && data.departments.length > 0
+        ? data.departments
+        : [data.department || "Bar"]
+  };
+}
+
+function requestValidationMessage(code, t) {
+  switch (code) {
+    case "shift_not_found":
+      return t("requests.errorShiftNotFound");
+    case "shift_started_or_past":
+      return t("requests.errorShiftStartedOrPast");
+    case "proposed_time_past":
+      return t("requests.errorProposedTimePast");
+    case "no_change":
+      return t("requests.errorNoChange");
+    case "too_long":
+      return t("requests.errorChangeTooLong");
+    case "overlap":
+      return t("requests.errorChangeOverlap");
+    case "ownership_changed":
+      return t("requests.errorOwnershipChanged");
+    case "swap_not_found":
+      return t("requests.errorSwapNotFound");
+    case "swap_same_employee":
+      return t("requests.errorSwapSameEmployee");
+    case "swap_overlap":
+      return t("requests.errorSwapOverlap");
+    case "invalid_time":
+    default:
+      return t("requests.errorChangeMissing");
   }
 }
 
@@ -769,71 +850,7 @@ useEffect(() => {
       onSnapshot(
         requestsQuery,
         (snapshot) => {
-
-          const loaded =
-            snapshot.docs.map(
-              (document) => {
-
-                const data =
-                  document.data();
-
-                return {
-
-                  id:
-                    document.id,
-
-                  employeeID:
-                    data.employeeID,
-
-                  type:
-                    data.type || "Day Off",
-
-                  shiftID:
-                    data.shiftID || null,
-
-                  requestedDate:
-                    data.requestedDate?.toDate()
-                    || null,
-
-                  proposedStart:
-                    data.proposedStart
-                    ?? null,
-
-                  proposedEnd:
-                    data.proposedEnd
-                    ?? null,
-
-                  replacementEmployeeID:
-                    data.replacementEmployeeID
-                    || null,
-
-                  replacementShiftID:
-                    data.replacementShiftID
-                    || null,
-
-                  reason:
-                    data.reason || "",
-
-                  status:
-                    data.status || "pending",
-
-                  createdAt:
-                    data.createdAt?.toDate()
-                    || new Date(),
-
-                  reviewedAt:
-                    data.reviewedAt?.toDate()
-                    || null,
-
-                  managerComment:
-                    data.managerComment
-                    || ""
-
-                };
-              }
-            );
-
-          setRequests(loaded);
+          setRequests(snapshot.docs.map(mapRequestDoc));
         },
         (err) => {
 
@@ -867,75 +884,9 @@ useEffect(() => {
       onSnapshot(
         requestsQuery,
         (snapshot) => {
-
-          const loaded =
-            snapshot.docs
-              .map(
-                (document) => {
-
-                  const data =
-                    document.data();
-
-                  return {
-
-                    id:
-                      document.id,
-
-                    employeeID:
-                      data.employeeID,
-
-                    type:
-                      data.type || "Day Off",
-
-                    shiftID:
-                      data.shiftID || null,
-
-                    requestedDate:
-                      data.requestedDate?.toDate()
-                      || null,
-
-                    proposedStart:
-                      data.proposedStart
-                      ?? null,
-
-                    proposedEnd:
-                      data.proposedEnd
-                      ?? null,
-
-                    replacementEmployeeID:
-                      data.replacementEmployeeID
-                      || null,
-
-                    replacementShiftID:
-                      data.replacementShiftID
-                      || null,
-
-                    reason:
-                      data.reason || "",
-
-                    status:
-                      data.status || "pending",
-
-                    createdAt:
-                      data.createdAt?.toDate()
-                      || new Date(),
-
-                    reviewedAt:
-                      data.reviewedAt?.toDate()
-                      || null,
-
-                    managerComment:
-                      data.managerComment
-                      || ""
-
-                  };
-                }
-              )
-              .sort(
-                (a, b) =>
-                  b.createdAt -
-                  a.createdAt
-              );
+          const loaded = snapshot.docs
+            .map(mapRequestDoc)
+            .sort((a, b) => b.createdAt - a.createdAt);
 
           setRequests(loaded);
         },
@@ -1542,17 +1493,51 @@ async function createDayOffRequest({
   swapShiftID,
   reason
 }) {
-
   if (!user || !shift) {
     return;
   }
 
+  const now = new Date();
+  let replacementShift = null;
+
+  if (!isShiftUpcoming(shift, now)) {
+    const message = t("requests.errorShiftStartedOrPast");
+    setError(message);
+    throw new Error(message);
+  }
+
+  if (requestType === "Shift Change") {
+    const check = validateShiftChangeProposal({
+      shift,
+      proposedStart: newStart,
+      proposedEnd: newEnd,
+      allShifts: shifts,
+      now
+    });
+    if (!check.ok) {
+      const message = requestValidationMessage(check.code, t);
+      setError(message);
+      throw new Error(message);
+    }
+  } else if (requestType === "Shift Swap") {
+    replacementShift = shifts.find((item) => item.id === swapShiftID) || null;
+    const check = validateShiftSwapProposal({
+      requestedShift: shift,
+      replacementShift,
+      requesterEmployeeId: shift.employeeID,
+      replacementEmployeeId: swapEmployeeID,
+      allShifts: shifts,
+      now
+    });
+    if (!check.ok) {
+      const message = requestValidationMessage(check.code, t);
+      setError(message);
+      throw new Error(message);
+    }
+  }
+
   try {
-
-    // -------------------------------------------------------
     // Prevent duplicate pending requests
-    // -------------------------------------------------------
-
     const existingRequestsSnapshot = await getDocs(
       query(
         collection(db, "requests"),
@@ -1561,117 +1546,70 @@ async function createDayOffRequest({
       )
     );
 
-    const duplicateRequest =
-      existingRequestsSnapshot.docs.some(
-        (document) => {
+    const duplicateRequest = existingRequestsSnapshot.docs.some((document) => {
+      const data = document.data();
 
-          const data =
-            document.data();
-
-          // Same shift + same request type
-          if (
-            data.shiftID === shift.id &&
-            data.type === requestType
-          ) {
-
-            // For Shift Swap, also require
-            // the same employee and replacement shift.
-            if (
-              requestType === "Shift Swap"
-            ) {
-
-              return (
-                data.replacementEmployeeID ===
-                  swapEmployeeID &&
-                data.replacementShiftID ===
-                  swapShiftID
-              );
-
-            }
-
-            return true;
-          }
-
-          return false;
+      if (data.shiftID === shift.id && data.type === requestType) {
+        if (requestType === "Shift Swap") {
+          return (
+            data.replacementEmployeeID === swapEmployeeID &&
+            data.replacementShiftID === swapShiftID
+          );
         }
-      );
+        return true;
+      }
+
+      return false;
+    });
 
     if (duplicateRequest) {
-
       setError(t("requests.errorDuplicate"));
-
-      return;
+      throw new Error(t("requests.errorDuplicate"));
     }
 
-    const requestID =
-      crypto.randomUUID();
+    const requestID = crypto.randomUUID();
+    const cleanProposedStart =
+      requestType === "Shift Change" ? Math.round(Number(newStart)) : shift.start;
+    const cleanProposedEnd =
+      requestType === "Shift Change" ? Math.round(Number(newEnd)) : shift.end;
 
-    await setDoc(
-      doc(
-        db,
-        "requests",
-        requestID
-      ),
-      {
-
-        employeeID:
-          user.uid,
-
-        type:
-          requestType,
-
-        shiftID:
-          shift.id,
-
-        requestedDate:
-          Timestamp.fromDate(
-            startOfDay(
-              shift.date
-            )
-          ),
-
-        proposedStart:
-  requestType === "Shift Change"
-    ? newStart
-    : shift.start,
-
-proposedEnd:
-  requestType === "Shift Change"
-    ? newEnd
-    : shift.end,
-
-        reason:
-          reason.trim(),
-
-
-          replacementEmployeeID:
-  requestType === "Shift Swap"
-    ? swapEmployeeID
-    : null,
-
-replacementShiftID:
-  requestType === "Shift Swap"
-    ? swapShiftID
-    : null,
-
-        status:
-          "pending",
-
-        createdAt:
-          serverTimestamp()
-
-      }
-    );
-
+    await setDoc(doc(db, "requests", requestID), {
+      employeeID: user.uid,
+      type: requestType,
+      shiftID: shift.id,
+      requestedDate: Timestamp.fromDate(startOfDay(shift.date)),
+      originalStart: shift.start,
+      originalEnd: shift.end,
+      originalDepartment: shift.department || "Bar",
+      proposedStart: cleanProposedStart,
+      proposedEnd: cleanProposedEnd,
+      reason: reason.trim(),
+      replacementEmployeeID:
+        requestType === "Shift Swap" ? swapEmployeeID : null,
+      replacementShiftID: requestType === "Shift Swap" ? swapShiftID : null,
+      replacementDate:
+        requestType === "Shift Swap" && replacementShift
+          ? Timestamp.fromDate(startOfDay(replacementShift.date))
+          : null,
+      replacementStart:
+        requestType === "Shift Swap" && replacementShift
+          ? replacementShift.start
+          : null,
+      replacementEnd:
+        requestType === "Shift Swap" && replacementShift
+          ? replacementShift.end
+          : null,
+      replacementDepartment:
+        requestType === "Shift Swap" && replacementShift
+          ? replacementShift.department || "Bar"
+          : null,
+      status: "pending",
+      createdAt: serverTimestamp()
+    });
+    setError("");
   } catch (err) {
-
-    console.error(
-      "Errore di richiesta di creazione:",
-      err
-    );
-
-    setError(t("requests.errorCreate"));
-
+    console.error("Errore di richiesta di creazione:", err);
+    setError(err?.message || t("requests.errorCreate"));
     throw err;
   }
 }
@@ -1689,6 +1627,7 @@ async function approveRequest(
   }
 
   try {
+    const now = new Date();
     const userProfileSnapshot = await getDoc(
       doc(db, "users", request.employeeID)
     );
@@ -1696,9 +1635,9 @@ async function approveRequest(
     const requesterEmail = requesterProfile.email?.trim().toLowerCase();
     const requesterName = requesterProfile.name?.trim().toLowerCase();
 
-    let timetableEmployee = employees.find(
-      (employee) => employee.authUID === request.employeeID
-    );
+    let timetableEmployee =
+      employees.find((employee) => employee.authUID === request.employeeID) ||
+      employees.find((employee) => employee.id === request.employeeID);
 
     if (!timetableEmployee && requesterEmail) {
       timetableEmployee = employees.find(
@@ -1723,18 +1662,47 @@ async function approveRequest(
     }
 
     const batch = writeBatch(db);
+    const snapshotMetadata = {};
 
     if (request.type === "Day Off") {
       if (request.shiftID) {
-        batch.delete(doc(db, "shifts", request.shiftID));
+        const liveSnap = await getDoc(doc(db, "shifts", request.shiftID));
+        const liveShift = parseLiveShiftDoc(liveSnap);
+        const check = validateDayOffApproval({
+          shift: liveShift,
+          requesterEmployeeId: timetableEmployee.id,
+          now
+        });
+        if (!check.ok) {
+          throw new Error(requestValidationMessage(check.code, t));
+        }
+
+        if (request.originalStart === null) {
+          snapshotMetadata.originalStart = liveShift.start;
+          snapshotMetadata.originalEnd = liveShift.end;
+          snapshotMetadata.originalDepartment = liveShift.department;
+        }
+        batch.delete(doc(db, "shifts", liveShift.id));
       } else if (request.requestedDate) {
-        shifts
-          .filter(
-            (shift) =>
-              shift.employeeID === timetableEmployee.id &&
-              sameDay(shift.date, request.requestedDate)
-          )
-          .forEach((shift) => batch.delete(doc(db, "shifts", shift.id)));
+        const matchingShifts = shifts.filter(
+          (shift) =>
+            shift.employeeID === timetableEmployee.id &&
+            sameDay(shift.date, request.requestedDate)
+        );
+        if (matchingShifts.length === 0) {
+          throw new Error(t("requests.errorShiftNotFound"));
+        }
+        const upcomingMatches = matchingShifts.filter((shift) =>
+          isShiftUpcoming(shift, now)
+        );
+        if (upcomingMatches.length === 0) {
+          throw new Error(t("requests.errorShiftStartedOrPast"));
+        }
+        upcomingMatches.forEach((shift) =>
+          batch.delete(doc(db, "shifts", shift.id))
+        );
+      } else {
+        throw new Error(t("requests.errorShiftNotFound"));
       }
     } else if (request.type === "Shift Change") {
       if (
@@ -1745,39 +1713,37 @@ async function approveRequest(
         throw new Error(t("requests.errorChangeMissing"));
       }
 
-      if (durationMinutes(request.proposedStart, request.proposedEnd) > 16 * 60) {
-        throw new Error(t("requests.errorChangeTooLong"));
+      const liveSnap = await getDoc(doc(db, "shifts", request.shiftID));
+      const liveShift = parseLiveShiftDoc(liveSnap);
+      const check = validateShiftChangeProposal({
+        shift: liveShift,
+        requesterEmployeeId: timetableEmployee.id,
+        proposedStart: request.proposedStart,
+        proposedEnd: request.proposedEnd,
+        allShifts: shifts,
+        now
+      });
+      if (!check.ok) {
+        throw new Error(requestValidationMessage(check.code, t));
       }
 
-      const originalShift = shifts.find(
-        (shift) => shift.id === request.shiftID
-      );
-      if (!originalShift) {
-        throw new Error(
-          "Il turno originale non esiste più nell’orario."
-        );
-      }
-      if (
-        shifts.some(
-          (shift) =>
-            shift.id !== originalShift.id &&
-            shift.employeeID === originalShift.employeeID &&
-            shiftsOverlap(
-              {
-                date: originalShift.date,
-                start: request.proposedStart,
-                end: request.proposedEnd
-              },
-              shift
-            )
-        )
-      ) {
-        throw new Error(t("requests.errorChangeOverlap"));
+      if (request.originalStart === null) {
+        snapshotMetadata.originalStart = liveShift.start;
+        snapshotMetadata.originalEnd = liveShift.end;
+        snapshotMetadata.originalDepartment = liveShift.department;
       }
 
-      batch.update(doc(db, "shifts", request.shiftID), {
-        start: request.proposedStart,
-        end: request.proposedEnd,
+      const normalized = normalizeShiftForWrite(liveShift, {
+        start: check.start,
+        end: check.end
+      });
+      batch.update(doc(db, "shifts", liveShift.id), {
+        employeeID: normalized.employeeID,
+        date: Timestamp.fromDate(normalized.date),
+        start: normalized.start,
+        end: normalized.end,
+        department: normalized.department,
+        departments: normalized.departments,
         updatedAt: serverTimestamp()
       });
     } else if (request.type === "Shift Swap") {
@@ -1785,40 +1751,62 @@ async function approveRequest(
         throw new Error(t("requests.errorSwapMissing"));
       }
 
-      const requestedShift = shifts.find(
-        (shift) => shift.id === request.shiftID
-      );
-      const replacementShift = shifts.find(
-        (shift) => shift.id === request.replacementShiftID
-      );
+      const [requestedSnap, replacementSnap] = await Promise.all([
+        getDoc(doc(db, "shifts", request.shiftID)),
+        getDoc(doc(db, "shifts", request.replacementShiftID))
+      ]);
+      const requestedShift = parseLiveShiftDoc(requestedSnap);
+      const replacementShift = parseLiveShiftDoc(replacementSnap);
 
-      if (!requestedShift || !replacementShift) {
-        throw new Error(t("requests.errorSwapNotFound"));
+      const check = validateShiftSwapProposal({
+        requestedShift,
+        replacementShift,
+        requesterEmployeeId: timetableEmployee.id,
+        replacementEmployeeId: request.replacementEmployeeID,
+        allShifts: shifts,
+        now
+      });
+      if (!check.ok) {
+        throw new Error(requestValidationMessage(check.code, t));
       }
 
-      const swapCreatesOverlap = [
-        { shift: requestedShift, newEmployeeID: replacementShift.employeeID },
-        { shift: replacementShift, newEmployeeID: requestedShift.employeeID }
-      ].some(({ shift, newEmployeeID }) =>
-        shifts.some(
-          (other) =>
-            other.id !== requestedShift.id &&
-            other.id !== replacementShift.id &&
-            other.employeeID === newEmployeeID &&
-            shiftsOverlap(shift, other)
-        )
-      );
-
-      if (swapCreatesOverlap) {
-        throw new Error(t("requests.errorSwapOverlap"));
+      if (request.originalStart === null) {
+        snapshotMetadata.originalStart = requestedShift.start;
+        snapshotMetadata.originalEnd = requestedShift.end;
+        snapshotMetadata.originalDepartment = requestedShift.department;
+      }
+      if (request.replacementStart === null) {
+        snapshotMetadata.replacementDate = Timestamp.fromDate(
+          startOfDay(replacementShift.date)
+        );
+        snapshotMetadata.replacementStart = replacementShift.start;
+        snapshotMetadata.replacementEnd = replacementShift.end;
+        snapshotMetadata.replacementDepartment = replacementShift.department;
       }
 
-      batch.update(doc(db, "shifts", request.shiftID), {
-        employeeID: replacementShift.employeeID,
+      const updatedRequested = normalizeShiftForWrite(requestedShift, {
+        employeeID: replacementShift.employeeID
+      });
+      const updatedReplacement = normalizeShiftForWrite(replacementShift, {
+        employeeID: requestedShift.employeeID
+      });
+
+      batch.update(doc(db, "shifts", requestedShift.id), {
+        employeeID: updatedRequested.employeeID,
+        date: Timestamp.fromDate(updatedRequested.date),
+        start: updatedRequested.start,
+        end: updatedRequested.end,
+        department: updatedRequested.department,
+        departments: updatedRequested.departments,
         updatedAt: serverTimestamp()
       });
-      batch.update(doc(db, "shifts", request.replacementShiftID), {
-        employeeID: requestedShift.employeeID,
+      batch.update(doc(db, "shifts", replacementShift.id), {
+        employeeID: updatedReplacement.employeeID,
+        date: Timestamp.fromDate(updatedReplacement.date),
+        start: updatedReplacement.start,
+        end: updatedReplacement.end,
+        department: updatedReplacement.department,
+        departments: updatedReplacement.departments,
         updatedAt: serverTimestamp()
       });
     } else {
@@ -1829,6 +1817,7 @@ async function approveRequest(
 
     const cleanComment = managerComment.trim();
     const updateData = {
+      ...snapshotMetadata,
       status: "approvato",
       reviewedAt: serverTimestamp()
     };
@@ -1837,9 +1826,10 @@ async function approveRequest(
     }
     batch.update(doc(db, "requests", request.id), updateData);
 
-    // Shift changes and the approval itself now succeed or fail together.
+    // Shift changes and the approval itself succeed or fail together atomically.
     await batch.commit();
     setError("");
+    setAppNotice(t("requests.approvedNotice"));
   } catch (err) {
     console.error("Approve request error:", err);
     setError(err.message || t("requests.errorApprove"));
@@ -1896,6 +1886,8 @@ async function rejectRequest(
       ),
       updateData
     );
+    setError("");
+    setAppNotice(t("requests.rejectedNotice"));
 
   } catch (err) {
 
@@ -2781,6 +2773,8 @@ async function rejectRequest(
   isManager={capabilities.canManageRequests}
   profile={profile}
   user={user}
+  currentEmployee={currentEmployee}
+  usersByUid={usersByUid}
   requests={requests}
   employees={employees}
   shifts={shifts}

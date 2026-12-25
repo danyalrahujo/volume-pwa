@@ -2,9 +2,12 @@ import { useMemo, useState } from "react";
 import {
   durationMinutes,
   durationText,
-  minutesToTime,
-  startOfDay
+  minutesToTime
 } from "../lib/time.js";
+import {
+  getEligibleSwapShifts,
+  isProposedTimeUpcoming
+} from "../lib/shiftRequests.js";
 import { useLanguage } from "../lib/useLanguage.js";
 import TimeOptions from "./TimeOptions.jsx";
 
@@ -17,6 +20,7 @@ export default function NewDayOffRequest({
   allShifts,
   employees,
   user,
+  currentEmployeeId = null,
   onClose,
   onSubmit
 }) {
@@ -33,19 +37,23 @@ export default function NewDayOffRequest({
   const selectedShift = shifts.find((shift) => shift.id === selectedShiftID);
 
   const swapShifts = useMemo(() => {
-    if (!swapEmployeeID) {
-      return [];
-    }
-    const today = startOfDay(new Date());
-    return allShifts
-      .filter(
-        (shift) =>
-          shift.employeeID === swapEmployeeID &&
-          shift.id !== selectedShiftID &&
-          shift.date >= today
-      )
-      .sort((a, b) => a.date - b.date || a.start - b.start);
+    return getEligibleSwapShifts(
+      allShifts,
+      swapEmployeeID,
+      selectedShiftID,
+      new Date()
+    );
   }, [allShifts, swapEmployeeID, selectedShiftID]);
+
+  const swapColleagues = useMemo(
+    () =>
+      employees.filter(
+        (employee) =>
+          employee.id !== currentEmployeeId &&
+          employee.authUID !== user?.uid
+      ),
+    [employees, currentEmployeeId, user?.uid]
+  );
 
   const changeTooLong =
     requestType === "Shift Change" &&
@@ -53,6 +61,18 @@ export default function NewDayOffRequest({
     newEnd !== null &&
     newStart !== newEnd &&
     durationMinutes(newStart, newEnd) > 16 * 60;
+
+  const changeUnchanged =
+    requestType === "Shift Change" &&
+    Boolean(selectedShift) &&
+    newStart === selectedShift.start &&
+    newEnd === selectedShift.end;
+
+  const changeStartInPast =
+    requestType === "Shift Change" &&
+    Boolean(selectedShift) &&
+    newStart !== null &&
+    !isProposedTimeUpcoming(selectedShift.date, newStart, new Date());
 
   function formatShiftDate(date) {
     return date.toLocaleDateString(locale, {
@@ -81,7 +101,13 @@ export default function NewDayOffRequest({
   }
 
   async function submit() {
-    if (!selectedShift || saving || changeTooLong) {
+    if (
+      !selectedShift ||
+      saving ||
+      changeTooLong ||
+      changeUnchanged ||
+      changeStartInPast
+    ) {
       return;
     }
 
@@ -96,6 +122,8 @@ export default function NewDayOffRequest({
         swapShiftID,
         reason
       });
+    } catch {
+      // Error is displayed by App.
     } finally {
       setSaving(false);
     }
@@ -262,6 +290,18 @@ export default function NewDayOffRequest({
                       )}
                     </div>
                   )}
+
+                  {changeStartInPast && (
+                    <div className="error-message" role="alert">
+                      {t("newRequest.errorProposedTimePast")}
+                    </div>
+                  )}
+
+                  {!changeStartInPast && changeUnchanged && (
+                    <div className="request-warning">
+                      <span>{t("newRequest.errorNoChange")}</span>
+                    </div>
+                  )}
                 </>
               )}
 
@@ -277,13 +317,11 @@ export default function NewDayOffRequest({
                       disabled={saving}
                     >
                       <option value="">{t("newRequest.chooseEmployee")}</option>
-                      {employees
-                        .filter((employee) => employee.authUID !== user?.uid)
-                        .map((employee) => (
-                          <option value={employee.id} key={employee.id}>
-                            {employee.name}
-                          </option>
-                        ))}
+                      {swapColleagues.map((employee) => (
+                        <option value={employee.id} key={employee.id}>
+                          {employee.name}
+                        </option>
+                      ))}
                     </select>
                   </label>
 
@@ -370,7 +408,9 @@ export default function NewDayOffRequest({
                       (newStart === null ||
                         newEnd === null ||
                         newStart === newEnd ||
-                        changeTooLong)) ||
+                        changeTooLong ||
+                        changeUnchanged ||
+                        changeStartInPast)) ||
                     (requestType === "Shift Swap" &&
                       (!swapEmployeeID || !swapShiftID))
                   }

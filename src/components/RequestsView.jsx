@@ -1,5 +1,9 @@
-import { useMemo, useState } from "react";
-import { minutesToTime, startOfDay } from "../lib/time.js";
+import { useEffect, useMemo, useState } from "react";
+import { minutesToTime } from "../lib/time.js";
+import {
+  getEligibleShiftsForEmployee,
+  isPendingRequestExpired
+} from "../lib/shiftRequests.js";
 import { useLanguage } from "../lib/useLanguage.js";
 import NewDayOffRequest from "./NewDayOffRequest.jsx";
 
@@ -18,6 +22,8 @@ export default function RequestsView({
   isManager,
   profile,
   user,
+  currentEmployee = null,
+  usersByUid = {},
   requests,
   employees,
   shifts,
@@ -31,11 +37,22 @@ export default function RequestsView({
   const [decision, setDecision] = useState(null);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   function employeeName(employeeID) {
-    const employee = employees.find((item) => item.authUID === employeeID);
+    const employee =
+      employees.find((item) => item.authUID === employeeID) ||
+      employees.find((item) => item.id === employeeID);
     if (employee) {
       return employee.name;
+    }
+    if (usersByUid[employeeID]?.name) {
+      return usersByUid[employeeID].name;
     }
     return t("common.employeeFallback");
   }
@@ -61,27 +78,31 @@ export default function RequestsView({
     );
   }
 
-  const shiftsForUser = useMemo(() => {
-    const matchedEmployee =
+  const matchedEmployee = useMemo(() => {
+    if (currentEmployee) {
+      return currentEmployee;
+    }
+    const cleanEmail = user?.email?.trim().toLowerCase();
+    return (
       employees.find((item) => item.authUID === user?.uid) ||
+      (cleanEmail
+        ? employees.find(
+            (item) => item.email?.trim().toLowerCase() === cleanEmail
+          )
+        : null) ||
       employees.find(
         (item) =>
           item.name.trim().toLowerCase() ===
           profile?.name?.trim().toLowerCase()
-      );
+      ) ||
+      null
+    );
+  }, [currentEmployee, employees, user, profile]);
 
-    if (!matchedEmployee) {
-      return [];
-    }
-
-    const today = startOfDay(new Date());
-    return shifts
-      .filter(
-        (shift) =>
-          shift.employeeID === matchedEmployee.id && shift.date >= today
-      )
-      .sort((a, b) => a.date - b.date || a.start - b.start);
-  }, [employees, shifts, user, profile]);
+  const shiftsForUser = useMemo(
+    () => getEligibleShiftsForEmployee(shifts, matchedEmployee?.id, now),
+    [shifts, matchedEmployee?.id, now]
+  );
 
   function formatRequestDate(date) {
     if (!date) {
@@ -94,6 +115,27 @@ export default function RequestsView({
       month: "long",
       year: "numeric"
     });
+  }
+
+  function renderShiftSummary(shift, fallback = {}) {
+    const date = shift?.date || fallback.date || null;
+    const start = shift?.start ?? fallback.start ?? null;
+    const end = shift?.end ?? fallback.end ?? null;
+    const department = shift?.department || fallback.department || null;
+
+    if (start === null || end === null) {
+      return "—";
+    }
+
+    return (
+      <>
+        {date ? `${formatRequestDate(date)} · ` : ""}
+        {minutesToTime(start)}
+        {"–"}
+        {minutesToTime(end)}
+        {department ? ` · ${department}` : ""}
+      </>
+    );
   }
 
   function closeDecisionModal() {
@@ -166,180 +208,206 @@ export default function RequestsView({
         </div>
       ) : (
         <div className="requests-list">
-          {requests.map((request) => (
-            <div className="request-card" key={request.id}>
-              <div className="request-main">
-                <div className="request-top">
-                  <div>
-                    <span className="request-type">
-                      {requestTypeLabel(request.type)}
-                    </span>
+          {requests.map((request) => {
+            const expired = isPendingRequestExpired(request, shifts, now);
+            const liveShift = request.shiftID
+              ? shifts.find((shift) => shift.id === request.shiftID)
+              : null;
+            const liveReplacementShift = request.replacementShiftID
+              ? shifts.find((shift) => shift.id === request.replacementShiftID)
+              : null;
+            const isApproved =
+              request.status === "approvato" || request.status === "approved";
 
-                    {isManager && (
-                      <h3>{employeeName(request.employeeID)}</h3>
+            return (
+              <div className="request-card" key={request.id}>
+                <div className="request-main">
+                  <div className="request-top">
+                    <div>
+                      <span className="request-type">
+                        {requestTypeLabel(request.type)}
+                      </span>
+
+                      {isManager && (
+                        <h3>{employeeName(request.employeeID)}</h3>
+                      )}
+                    </div>
+
+                    <div className="request-status-group">
+                      {expired && (
+                        <span className="request-status expired">
+                          {t("requests.statusExpired")}
+                        </span>
+                      )}
+                      <span
+                        className={`request-status ${requestStatusClass(
+                          request.status
+                        )}`}
+                      >
+                        {requestStatusLabel(request.status)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="request-date">
+                    <strong>{t("requests.requestedDate")}</strong>
+                    <span>{formatRequestDate(request.requestedDate)}</span>
+                  </div>
+
+                  {request.type === "Day Off" &&
+                    (liveShift || request.originalStart !== null) && (
+                      <div className="request-date">
+                        <strong>
+                          {isManager
+                            ? t("requests.employeeShift", {
+                                name: employeeName(request.employeeID)
+                              })
+                            : t("requests.yourShift")}
+                        </strong>
+                        <span>
+                          {renderShiftSummary(liveShift, {
+                            date: request.requestedDate,
+                            start: request.originalStart,
+                            end: request.originalEnd,
+                            department: request.originalDepartment
+                          })}
+                        </span>
+                      </div>
                     )}
-                  </div>
 
-                  <span
-                    className={`request-status ${requestStatusClass(
-                      request.status
-                    )}`}
-                  >
-                    {requestStatusLabel(request.status)}
-                  </span>
+                  {request.type === "Shift Swap" && (
+                    <div className="request-date">
+                      <strong>
+                        {isManager
+                          ? t("requests.employeeShift", {
+                              name: employeeName(request.employeeID)
+                            })
+                          : t("requests.yourShift")}
+                      </strong>
+                      <span>
+                        {renderShiftSummary(liveShift, {
+                          date: request.requestedDate,
+                          start: request.originalStart,
+                          end: request.originalEnd,
+                          department: request.originalDepartment
+                        })}
+                      </span>
+
+                      <strong>{t("requests.swapWith")}</strong>
+                      <span>
+                        {(() => {
+                          const replacementEmployee = employees.find(
+                            (employee) =>
+                              employee.id === request.replacementEmployeeID
+                          );
+                          return replacementEmployee
+                            ? replacementEmployee.name
+                            : "—";
+                        })()}
+                      </span>
+
+                      <strong>{t("requests.theirShift")}</strong>
+                      <span>
+                        {renderShiftSummary(liveReplacementShift, {
+                          date: request.replacementDate,
+                          start: request.replacementStart,
+                          end: request.replacementEnd,
+                          department: request.replacementDepartment
+                        })}
+                      </span>
+                    </div>
+                  )}
+
+                  {request.type === "Shift Change" && (
+                    <div className="request-date">
+                      <strong>
+                        {isApproved || request.originalStart !== null
+                          ? t("requests.originalShift")
+                          : t("requests.currentShift")}
+                      </strong>
+                      <span>
+                        {request.originalStart !== null &&
+                        request.originalEnd !== null ? (
+                          <>
+                            {minutesToTime(request.originalStart)}
+                            {"–"}
+                            {minutesToTime(request.originalEnd)}
+                          </>
+                        ) : liveShift ? (
+                          <>
+                            {minutesToTime(liveShift.start)}
+                            {"–"}
+                            {minutesToTime(liveShift.end)}
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
+
+                      <strong>{t("requests.requestedShift")}</strong>
+                      <span>
+                        {request.proposedStart !== null
+                          ? minutesToTime(request.proposedStart)
+                          : "—"}
+                        {"–"}
+                        {request.proposedEnd !== null
+                          ? minutesToTime(request.proposedEnd)
+                          : "—"}
+                      </span>
+                    </div>
+                  )}
+
+                  {expired && (
+                    <div className="request-warning">
+                      <span>{t("requests.expiredNotice")}</span>
+                    </div>
+                  )}
+
+                  {request.reason && (
+                    <div className="request-reason">
+                      <strong>{t("requests.reason")}</strong>
+                      <p>{request.reason}</p>
+                    </div>
+                  )}
+
+                  {request.managerComment && (
+                    <div className="manager-comment">
+                      <strong>{t("requests.managerComment")}</strong>
+                      <p>{request.managerComment}</p>
+                    </div>
+                  )}
                 </div>
 
-                <div className="request-date">
-                  <strong>{t("requests.requestedDate")}</strong>
-                  <span>{formatRequestDate(request.requestedDate)}</span>
-                </div>
+                {isManager && request.status === "pending" && (
+                  <div className="request-actions">
+                    <button
+                      className="reject-request-button"
+                      onClick={() => {
+                        setSelectedRequest(request);
+                        setDecision("reject");
+                        setComment("");
+                      }}
+                    >
+                      {t("requests.reject")}
+                    </button>
 
-                {request.type === "Shift Swap" && (
-                  <div className="request-date">
-                    <strong>
-                      {isManager
-                        ? t("requests.employeeShift", {
-                            name: employeeName(request.employeeID)
-                          })
-                        : t("requests.yourShift")}
-                    </strong>
-
-                    <span>
-                      {(() => {
-                        const ownShift = shifts.find(
-                          (shift) => shift.id === request.shiftID
-                        );
-                        if (!ownShift) {
-                          return "—";
-                        }
-                        return (
-                          <>
-                            {formatRequestDate(ownShift.date)}
-                            {" · "}
-                            {minutesToTime(ownShift.start)}
-                            {"–"}
-                            {minutesToTime(ownShift.end)}
-                            {" · "}
-                            {ownShift.department}
-                          </>
-                        );
-                      })()}
-                    </span>
-
-                    <strong>{t("requests.swapWith")}</strong>
-                    <span>
-                      {(() => {
-                        const replacementEmployee = employees.find(
-                          (employee) =>
-                            employee.id === request.replacementEmployeeID
-                        );
-                        return replacementEmployee
-                          ? replacementEmployee.name
-                          : "—";
-                      })()}
-                    </span>
-
-                    <strong>{t("requests.theirShift")}</strong>
-                    <span>
-                      {(() => {
-                        const replacementShift = shifts.find(
-                          (shift) => shift.id === request.replacementShiftID
-                        );
-                        if (!replacementShift) {
-                          return "—";
-                        }
-                        return (
-                          <>
-                            {formatRequestDate(replacementShift.date)}
-                            {" · "}
-                            {minutesToTime(replacementShift.start)}
-                            {"–"}
-                            {minutesToTime(replacementShift.end)}
-                            {" · "}
-                            {replacementShift.department}
-                          </>
-                        );
-                      })()}
-                    </span>
-                  </div>
-                )}
-
-                {request.type === "Shift Change" && (
-                  <div className="request-date">
-                    <strong>{t("requests.currentShift")}</strong>
-                    <span>
-                      {(() => {
-                        const currentShift = shifts.find(
-                          (shift) => shift.id === request.shiftID
-                        );
-                        if (!currentShift) {
-                          return "—";
-                        }
-                        return (
-                          <>
-                            {minutesToTime(currentShift.start)}
-                            {"–"}
-                            {minutesToTime(currentShift.end)}
-                          </>
-                        );
-                      })()}
-                    </span>
-
-                    <strong>{t("requests.requestedShift")}</strong>
-                    <span>
-                      {request.proposedStart !== null
-                        ? minutesToTime(request.proposedStart)
-                        : "—"}
-                      {"–"}
-                      {request.proposedEnd !== null
-                        ? minutesToTime(request.proposedEnd)
-                        : "—"}
-                    </span>
-                  </div>
-                )}
-
-                {request.reason && (
-                  <div className="request-reason">
-                    <strong>{t("requests.reason")}</strong>
-                    <p>{request.reason}</p>
-                  </div>
-                )}
-
-                {request.managerComment && (
-                  <div className="manager-comment">
-                    <strong>{t("requests.managerComment")}</strong>
-                    <p>{request.managerComment}</p>
+                    <button
+                      className="approve-request-button"
+                      disabled={expired}
+                      title={expired ? t("requests.expiredNotice") : undefined}
+                      onClick={() => {
+                        setSelectedRequest(request);
+                        setDecision("approve");
+                        setComment("");
+                      }}
+                    >
+                      {t("requests.approve")}
+                    </button>
                   </div>
                 )}
               </div>
-
-              {isManager && request.status === "pending" && (
-                <div className="request-actions">
-                  <button
-                    className="reject-request-button"
-                    onClick={() => {
-                      setSelectedRequest(request);
-                      setDecision("reject");
-                      setComment("");
-                    }}
-                  >
-                    {t("requests.reject")}
-                  </button>
-
-                  <button
-                    className="approve-request-button"
-                    onClick={() => {
-                      setSelectedRequest(request);
-                      setDecision("approve");
-                      setComment("");
-                    }}
-                  >
-                    {t("requests.approve")}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -350,6 +418,7 @@ export default function RequestsView({
           allShifts={shifts}
           employees={employees}
           user={user}
+          currentEmployeeId={matchedEmployee?.id || null}
           onClose={() => setShowNewRequest(false)}
           onSubmit={async ({
             shift,
@@ -424,25 +493,17 @@ export default function RequestsView({
                     })}
                   </strong>
                   <span>
-                    {(() => {
-                      const ownShift = shifts.find(
+                    {renderShiftSummary(
+                      shifts.find(
                         (shift) => shift.id === selectedRequest.shiftID
-                      );
-                      if (!ownShift) {
-                        return "—";
+                      ),
+                      {
+                        date: selectedRequest.requestedDate,
+                        start: selectedRequest.originalStart,
+                        end: selectedRequest.originalEnd,
+                        department: selectedRequest.originalDepartment
                       }
-                      return (
-                        <>
-                          {formatRequestDate(ownShift.date)}
-                          {" · "}
-                          {minutesToTime(ownShift.start)}
-                          {"–"}
-                          {minutesToTime(ownShift.end)}
-                          {" · "}
-                          {ownShift.department}
-                        </>
-                      );
-                    })()}
+                    )}
                   </span>
 
                   <strong>{t("requests.swapWith")}</strong>
@@ -460,26 +521,18 @@ export default function RequestsView({
 
                   <strong>{t("requests.theirShift")}</strong>
                   <span>
-                    {(() => {
-                      const replacementShift = shifts.find(
+                    {renderShiftSummary(
+                      shifts.find(
                         (shift) =>
                           shift.id === selectedRequest.replacementShiftID
-                      );
-                      if (!replacementShift) {
-                        return "—";
+                      ),
+                      {
+                        date: selectedRequest.replacementDate,
+                        start: selectedRequest.replacementStart,
+                        end: selectedRequest.replacementEnd,
+                        department: selectedRequest.replacementDepartment
                       }
-                      return (
-                        <>
-                          {formatRequestDate(replacementShift.date)}
-                          {" · "}
-                          {minutesToTime(replacementShift.start)}
-                          {"–"}
-                          {minutesToTime(replacementShift.end)}
-                          {" · "}
-                          {replacementShift.department}
-                        </>
-                      );
-                    })()}
+                    )}
                   </span>
                 </div>
               ) : (
