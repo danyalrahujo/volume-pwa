@@ -18,22 +18,37 @@ export function generateTemporaryPassword() {
   return `Aa1!${randomPart}`;
 }
 
-export function provisioningErrorMessage(error) {
+export function provisioningErrorMessage(error, lang = "it") {
+  const isEn = lang === "en";
   switch (error?.code) {
     case "auth/email-already-in-use":
-      return "Esiste già un account di accesso con questa email. Se il dipendente non riesce ad accedere, deve usare “Password dimenticata?” oppure un amministratore deve collegare l’account esistente.";
+      return isEn
+        ? "A login account already exists for this email. If the employee cannot sign in, they should use “Forgot password?” or an administrator must link the existing account."
+        : "Esiste già un account di accesso con questa email. Se il dipendente non riesce ad accedere, deve usare “Password dimenticata?” oppure un amministratore deve collegare l’account esistente.";
     case "auth/invalid-email":
-      return "Inserisci un indirizzo email valido.";
+      return isEn
+        ? "Please enter a valid email address."
+        : "Inserisci un indirizzo email valido.";
     case "auth/operation-not-allowed":
-      return "L’accesso con email e password non è attivo in Firebase Authentication.";
+      return isEn
+        ? "Email and password sign-in is not enabled in Firebase Authentication."
+        : "L’accesso con email e password non è attivo in Firebase Authentication.";
     case "auth/too-many-requests":
-      return "Troppi tentativi. Aspetta qualche minuto e riprova.";
+      return isEn
+        ? "Too many attempts. Please wait a few minutes and try again."
+        : "Troppi tentativi. Aspetta qualche minuto e riprova.";
     case "auth/network-request-failed":
-      return "Connessione non riuscita. Controlla la rete e riprova.";
+      return isEn
+        ? "Network request failed. Check your connection and try again."
+        : "Connessione non riuscita. Controlla la rete e riprova.";
     case "permission-denied":
     case "firestore/permission-denied":
-      return "Permesso negato dal database. Verifica che il tuo profilo sia manager e che le regole Firestore siano pubblicate.";
+      return isEn
+        ? "Permission denied by the database. Verify your profile is a manager and Firestore rules are published."
+        : "Permesso negato dal database. Verifica che il tuo profilo sia manager e che le regole Firestore siano pubblicate.";
     default:
-      return "Impossibile creare l’accesso del dipendente. Riprova.";
+      return isEn
+        ? "Could not create employee access. Please try again."
+        : "Impossibile creare l’accesso del dipendente. Riprova.";
   }
 }

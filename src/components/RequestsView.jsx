@@ -1,19 +1,7 @@
 import { useMemo, useState } from "react";
 import { minutesToTime, startOfDay } from "../lib/time.js";
+import { useLanguage } from "../lib/useLanguage.js";
 import NewDayOffRequest from "./NewDayOffRequest.jsx";
-
-const REQUEST_TYPE_LABELS = {
-  "Day Off": "Giorno libero",
-  "Shift Change": "Cambio turno",
-  "Shift Swap": "Scambio turno"
-};
-
-const REQUEST_STATUS_LABELS = {
-  pending: "In attesa",
-  approved: "Approvato",
-  approvato: "Approvato",
-  rejected: "Rifiutato"
-};
 
 function requestStatusClass(status) {
   if (status === "approvato" || status === "approved") {
@@ -37,6 +25,7 @@ export default function RequestsView({
   onApprove,
   onReject
 }) {
+  const { t, locale } = useLanguage();
   const [showNewRequest, setShowNewRequest] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [decision, setDecision] = useState(null);
@@ -48,7 +37,28 @@ export default function RequestsView({
     if (employee) {
       return employee.name;
     }
-    return "Dipendente";
+    return t("common.employeeFallback");
+  }
+
+  function requestTypeLabel(type) {
+    return (
+      {
+        "Day Off": t("requests.typeDayOff"),
+        "Shift Change": t("requests.typeShiftChange"),
+        "Shift Swap": t("requests.typeShiftSwap")
+      }[type] || type
+    );
+  }
+
+  function requestStatusLabel(status) {
+    return (
+      {
+        pending: t("requests.statusPending"),
+        approved: t("requests.statusApproved"),
+        approvato: t("requests.statusApproved"),
+        rejected: t("requests.statusRejected")
+      }[status] || status
+    );
   }
 
   const shiftsForUser = useMemo(() => {
@@ -78,7 +88,7 @@ export default function RequestsView({
       return "—";
     }
 
-    return date.toLocaleDateString("it-IT", {
+    return date.toLocaleDateString(locale, {
       weekday: "short",
       day: "numeric",
       month: "long",
@@ -122,11 +132,15 @@ export default function RequestsView({
     <main className="section-content">
       <div className="section-heading">
         <div>
-          <h1>{isManager ? "Richieste" : "Le mie richieste"}</h1>
+          <h1>
+            {isManager
+              ? t("requests.titleManager")
+              : t("requests.titleEmployee")}
+          </h1>
           <p>
             {isManager
-              ? "Esamina le richieste dei dipendenti"
-              : "Richiedi ferie, cambi o scambi turno"}
+              ? t("requests.subtitleManager")
+              : t("requests.subtitleEmployee")}
           </p>
         </div>
 
@@ -135,7 +149,7 @@ export default function RequestsView({
             className="primary-button"
             onClick={() => setShowNewRequest(true)}
           >
-            + Nuova richiesta
+            {t("requests.newButton")}
           </button>
         )}
       </div>
@@ -143,11 +157,11 @@ export default function RequestsView({
       {requests.length === 0 ? (
         <div className="empty-panel">
           <div className="coming-icon">🔄</div>
-          <h3>Nessuna richiesta</h3>
+          <h3>{t("requests.emptyTitle")}</h3>
           <p>
             {isManager
-              ? "Non ci sono ancora richieste dai dipendenti."
-              : "Non hai ancora inviato nessuna richiesta."}
+              ? t("requests.emptyManager")
+              : t("requests.emptyEmployee")}
           </p>
         </div>
       ) : (
@@ -158,7 +172,7 @@ export default function RequestsView({
                 <div className="request-top">
                   <div>
                     <span className="request-type">
-                      {REQUEST_TYPE_LABELS[request.type] || request.type}
+                      {requestTypeLabel(request.type)}
                     </span>
 
                     {isManager && (
@@ -171,12 +185,12 @@ export default function RequestsView({
                       request.status
                     )}`}
                   >
-                    {REQUEST_STATUS_LABELS[request.status] || request.status}
+                    {requestStatusLabel(request.status)}
                   </span>
                 </div>
 
                 <div className="request-date">
-                  <strong>Data richiesta</strong>
+                  <strong>{t("requests.requestedDate")}</strong>
                   <span>{formatRequestDate(request.requestedDate)}</span>
                 </div>
 
@@ -184,8 +198,10 @@ export default function RequestsView({
                   <div className="request-date">
                     <strong>
                       {isManager
-                        ? `Turno di ${employeeName(request.employeeID)}`
-                        : "Il tuo turno"}
+                        ? t("requests.employeeShift", {
+                            name: employeeName(request.employeeID)
+                          })
+                        : t("requests.yourShift")}
                     </strong>
 
                     <span>
@@ -210,7 +226,7 @@ export default function RequestsView({
                       })()}
                     </span>
 
-                    <strong>Scambia con</strong>
+                    <strong>{t("requests.swapWith")}</strong>
                     <span>
                       {(() => {
                         const replacementEmployee = employees.find(
@@ -223,7 +239,7 @@ export default function RequestsView({
                       })()}
                     </span>
 
-                    <strong>Turno proposto</strong>
+                    <strong>{t("requests.theirShift")}</strong>
                     <span>
                       {(() => {
                         const replacementShift = shifts.find(
@@ -250,7 +266,7 @@ export default function RequestsView({
 
                 {request.type === "Shift Change" && (
                   <div className="request-date">
-                    <strong>Turno attuale</strong>
+                    <strong>{t("requests.currentShift")}</strong>
                     <span>
                       {(() => {
                         const currentShift = shifts.find(
@@ -269,7 +285,7 @@ export default function RequestsView({
                       })()}
                     </span>
 
-                    <strong>Orario richiesto</strong>
+                    <strong>{t("requests.requestedShift")}</strong>
                     <span>
                       {request.proposedStart !== null
                         ? minutesToTime(request.proposedStart)
@@ -284,14 +300,14 @@ export default function RequestsView({
 
                 {request.reason && (
                   <div className="request-reason">
-                    <strong>Motivo</strong>
+                    <strong>{t("requests.reason")}</strong>
                     <p>{request.reason}</p>
                   </div>
                 )}
 
                 {request.managerComment && (
                   <div className="manager-comment">
-                    <strong>Commento del manager</strong>
+                    <strong>{t("requests.managerComment")}</strong>
                     <p>{request.managerComment}</p>
                   </div>
                 )}
@@ -307,7 +323,7 @@ export default function RequestsView({
                       setComment("");
                     }}
                   >
-                    Rifiuta
+                    {t("requests.reject")}
                   </button>
 
                   <button
@@ -318,7 +334,7 @@ export default function RequestsView({
                       setComment("");
                     }}
                   >
-                    Approva
+                    {t("requests.approve")}
                   </button>
                 </div>
               )}
@@ -378,15 +394,14 @@ export default function RequestsView({
               <div>
                 <h2 id="decision-modal-title">
                   {decision === "approve"
-                    ? "Approva richiesta"
-                    : "Rifiuta richiesta"}
+                    ? t("requests.approveTitle")
+                    : t("requests.rejectTitle")}
                 </h2>
 
                 <p>
                   {employeeName(selectedRequest.employeeID)}
                   {" · "}
-                  {REQUEST_TYPE_LABELS[selectedRequest.type] ||
-                    selectedRequest.type}
+                  {requestTypeLabel(selectedRequest.type)}
                 </p>
               </div>
 
@@ -394,7 +409,7 @@ export default function RequestsView({
                 className="close-button"
                 onClick={closeDecisionModal}
                 disabled={submitting}
-                aria-label="Chiudi"
+                aria-label={t("common.close")}
               >
                 ×
               </button>
@@ -404,7 +419,9 @@ export default function RequestsView({
               {selectedRequest.type === "Shift Swap" ? (
                 <div className="decision-information">
                   <strong>
-                    Turno di {employeeName(selectedRequest.employeeID)}
+                    {t("requests.employeeShift", {
+                      name: employeeName(selectedRequest.employeeID)
+                    })}
                   </strong>
                   <span>
                     {(() => {
@@ -428,7 +445,7 @@ export default function RequestsView({
                     })()}
                   </span>
 
-                  <strong>Scambia con</strong>
+                  <strong>{t("requests.swapWith")}</strong>
                   <span>
                     {(() => {
                       const replacementEmployee = employees.find(
@@ -441,7 +458,7 @@ export default function RequestsView({
                     })()}
                   </span>
 
-                  <strong>Turno proposto</strong>
+                  <strong>{t("requests.theirShift")}</strong>
                   <span>
                     {(() => {
                       const replacementShift = shifts.find(
@@ -467,7 +484,7 @@ export default function RequestsView({
                 </div>
               ) : (
                 <div className="decision-information">
-                  <strong>Data richiesta</strong>
+                  <strong>{t("requests.requestedDate")}</strong>
                   <span>
                     {formatRequestDate(selectedRequest.requestedDate)}
                   </span>
@@ -475,12 +492,12 @@ export default function RequestsView({
               )}
 
               <label>
-                Commento del manager
-                <span className="label-help">Opzionale</span>
+                {t("requests.managerComment")}
+                <span className="label-help">{t("common.optional")}</span>
                 <textarea
                   value={comment}
                   onChange={(event) => setComment(event.target.value)}
-                  placeholder="Aggiungi un commento..."
+                  placeholder={t("requests.commentPlaceholder")}
                   rows="4"
                   disabled={submitting}
                 />
@@ -494,7 +511,7 @@ export default function RequestsView({
                     onClick={closeDecisionModal}
                     disabled={submitting}
                   >
-                    Annulla
+                    {t("common.cancel")}
                   </button>
 
                   <button
@@ -507,10 +524,10 @@ export default function RequestsView({
                     disabled={submitting}
                   >
                     {submitting
-                      ? "Salvataggio..."
+                      ? t("newRequest.submitting")
                       : decision === "approve"
-                        ? "Approva"
-                        : "Rifiuta"}
+                        ? t("requests.approve")
+                        : t("requests.reject")}
                   </button>
                 </div>
               </div>

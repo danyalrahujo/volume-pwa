@@ -5,6 +5,7 @@ import {
   formatDateInput,
   minutesToTime
 } from "../lib/time.js";
+import { useLanguage } from "../lib/useLanguage.js";
 import TimeOptions from "./TimeOptions.jsx";
 
 const DEPARTMENTS = [
@@ -28,6 +29,7 @@ export default function ShiftEditor({
   onSave,
   onDelete
 }) {
+  const { t } = useLanguage();
   const [employeeID, setEmployeeID] = useState(shift?.employeeID || "");
   const [selectedDate, setSelectedDate] = useState(
     formatDateInput(shift?.date || date)
@@ -115,12 +117,12 @@ export default function ShiftEditor({
         <div className="modal-header">
           <div>
             <h2 id="shift-editor-title">
-              {shift ? "Modifica turno" : "Aggiungi turno"}
+              {shift ? t("shiftEditor.editTitle") : t("shiftEditor.addTitle")}
             </h2>
             <p>
               {shift
-                ? "Aggiorna l’orario ufficiale"
-                : "Crea un nuovo turno ufficiale"}
+                ? t("shiftEditor.editSubtitle")
+                : t("shiftEditor.addSubtitle")}
             </p>
           </div>
 
@@ -128,7 +130,7 @@ export default function ShiftEditor({
             className="close-button"
             onClick={onClose}
             disabled={saving}
-            aria-label="Chiudi"
+            aria-label={t("common.close")}
           >
             ×
           </button>
@@ -136,13 +138,13 @@ export default function ShiftEditor({
 
         <div className="form">
           <label>
-            DIPENDENTE
+            {t("shiftEditor.employee")}
             <select
               value={employeeID}
               onChange={(event) => setEmployeeID(event.target.value)}
               disabled={saving}
             >
-              <option value="">— Seleziona dipendente —</option>
+              <option value="">{t("shiftEditor.selectEmployee")}</option>
               {employees.map((employee) => (
                 <option value={employee.id} key={employee.id}>
                   {employee.name}
@@ -154,7 +156,7 @@ export default function ShiftEditor({
           {/* SHIFT PRESET */}
           {!shift && (
             <label>
-              TURNO PREDEFINITO
+              {t("shiftEditor.preset")}
               <select
                 value={selectedPreset}
                 onChange={(event) => {
@@ -174,7 +176,7 @@ export default function ShiftEditor({
                 }}
                 disabled={saving}
               >
-                <option value="">— Seleziona turno —</option>
+                <option value="">{t("shiftEditor.selectPreset")}</option>
                 {activePresets.map((preset) => (
                   <option value={preset.id} key={preset.id}>
                     {preset.name}
@@ -189,7 +191,7 @@ export default function ShiftEditor({
           )}
 
           <label>
-            DATA
+            {t("shiftEditor.date")}
             <input
               type="date"
               value={selectedDate}
@@ -206,10 +208,12 @@ export default function ShiftEditor({
                 onClick={handleAddDateChip}
                 disabled={saving || !selectedDate}
               >
-                ＋ Aggiungi un’altra data
+                {t("shiftEditor.addDate")}
               </button>
 
-              <label style={{ marginTop: "12px" }}>DATE SELEZIONATE</label>
+              <label style={{ marginTop: "12px" }}>
+                {t("shiftEditor.selectedDates")}
+              </label>
 
               <div className="selected-dates">
                 {selectedDates.map((dateValue) => (
@@ -218,7 +222,7 @@ export default function ShiftEditor({
                     <button
                       type="button"
                       disabled={saving}
-                      aria-label={`Rimuovi ${dateValue}`}
+                      aria-label={`${t("common.delete")} ${dateValue}`}
                       onClick={() => {
                         setHasAddedMultipleDates(true);
                         setSelectedDates((current) =>
@@ -235,7 +239,7 @@ export default function ShiftEditor({
           )}
 
           <label>
-            DIPARTIMENTI
+            {t("shiftEditor.departments")}
             <div className="form-checkboxes">
               {DEPARTMENTS.map((item) => (
                 <label key={item}>
@@ -258,7 +262,7 @@ export default function ShiftEditor({
           </label>
 
           <label>
-            Inizio
+            {t("shiftEditor.start")}
             <select
               value={start}
               onChange={(event) => setStart(Number(event.target.value))}
@@ -269,7 +273,7 @@ export default function ShiftEditor({
           </label>
 
           <label>
-            Fine
+            {t("shiftEditor.end")}
             <select
               value={end}
               onChange={(event) => setEnd(Number(event.target.value))}
@@ -280,11 +284,12 @@ export default function ShiftEditor({
           </label>
 
           <div className="duration-box">
-            <span>Durata</span>
+            <span>{t("shiftEditor.duration")}</span>
             <strong>{durationText(Number(start), Number(end))}</strong>
             {tooLong && (
               <span className="duration-warning">
-                {" "}— troppo lunga (massimo 16 ore)
+                {" "}
+                {t("shiftEditor.tooLong")}
               </span>
             )}
           </div>
@@ -296,7 +301,7 @@ export default function ShiftEditor({
                 onClick={() => onDelete(shift)}
                 disabled={saving}
               >
-                Elimina turno
+                {t("shiftEditor.deleteShift")}
               </button>
             ) : (
               <div />
@@ -308,7 +313,7 @@ export default function ShiftEditor({
                 onClick={onClose}
                 disabled={saving}
               >
-                Annulla
+                {t("common.cancel")}
               </button>
 
               <button
@@ -322,7 +327,7 @@ export default function ShiftEditor({
                   tooLong
                 }
               >
-                {saving ? "Salvataggio..." : "Salva"}
+                {saving ? t("common.saving") : t("common.save")}
               </button>
             </div>
           </div>
