@@ -1,4 +1,6 @@
-function formatNotificationDate(createdAt) {
+import { useLanguage } from "../lib/useLanguage.js";
+
+function formatNotificationDate(createdAt, locale) {
   if (!createdAt) {
     return "";
   }
@@ -13,7 +15,7 @@ function formatNotificationDate(createdAt) {
     return "";
   }
 
-  return date.toLocaleString("it-IT", {
+  return date.toLocaleString(locale, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -23,26 +25,29 @@ function formatNotificationDate(createdAt) {
 }
 
 export default function NotificationsView({ notifications }) {
+  const { t, locale } = useLanguage();
+
   return (
     <main className="section-content">
       <div className="section-heading">
         <div>
-          <h1>Notifiche</h1>
-          <p>Aggiornamenti da VOLUME</p>
+          <h1>{t("notifications.title")}</h1>
+          <p>{t("notifications.subtitle")}</p>
         </div>
       </div>
 
       {notifications.length === 0 ? (
         <div className="empty-panel">
           <div className="coming-icon">🔔</div>
-          <h3>Nessuna notifica</h3>
-          <p>Sei al passo con gli aggiornamenti.</p>
+          <h3>{t("notifications.emptyTitle")}</h3>
+          <p>{t("notifications.emptyBody")}</p>
         </div>
       ) : (
         <div className="requests-list">
           {notifications.map((notification) => {
             const timestampText = formatNotificationDate(
-              notification.createdAt
+              notification.createdAt,
+              locale
             );
 
             return (
@@ -52,7 +57,7 @@ export default function NotificationsView({ notifications }) {
                     <div>
                       <span className="request-type">
                         {notification.type === "timetable_published"
-                          ? "Orario"
+                          ? t("notifications.badgeTimetable")
                           : "VOLUME"}
                       </span>
 

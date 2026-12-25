@@ -29,6 +29,8 @@ import ShiftPresetsView from "./components/ShiftPresets.jsx";
 import NotificationsView from "./components/NotificationsView.jsx";
 import PayrollView from "./components/PayrollView.jsx";
 import ShiftEditor from "./components/ShiftEditor.jsx";
+import LanguageToggle from "./components/LanguageToggle.jsx";
+import { useLanguage } from "./lib/useLanguage.js";
 import {
   createUserWithEmailAndPassword,
   deleteUser,
@@ -104,6 +106,7 @@ function isManagerProfile(profile) {
 // ============================================================
 
 function App() {
+  const { lang, t } = useLanguage();
 
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -205,13 +208,13 @@ const [notifications, setNotifications] =
     async function enablePushNotifications() {
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator)) {
-        setError("Le notifiche non sono supportate su questo dispositivo.");
+        setError(t("push.unsupportedDevice"));
         return;
       }
 
       const messaging = await messagingPromise;
       if (!messaging) {
-        setError("Le notifiche non sono supportate su questo browser.");
+        setError(t("push.unsupportedBrowser"));
         return;
       }
 
@@ -219,7 +222,7 @@ const [notifications, setNotifications] =
         await Notification.requestPermission();
 
       if (permission !== "granted") {
-        setError("Permesso per le notifiche non concesso.");
+        setError(t("push.permissionDenied"));
         return;
       }
 
@@ -233,7 +236,7 @@ const [notifications, setNotifications] =
       });
 
       if (!token) {
-        setError("Impossibile attivare le notifiche su questo dispositivo.");
+        setError(t("push.tokenFailed"));
         return;
       }
 
@@ -265,7 +268,7 @@ const [notifications, setNotifications] =
         "Push notification setup error:",
         error
       );
-      setError("Impossibile attivare le notifiche. Riprova.");
+      setError(t("push.setupFailed"));
     }
   }
 
@@ -956,24 +959,18 @@ useEffect(() => {
         "auth/invalid-credential"
       ) {
 
-        setError(
-          "Email o password non corretti."
-        );
+        setError(t("login.errorInvalidCredential"));
 
       } else if (
         err.code ===
         "auth/invalid-email"
       ) {
 
-        setError(
-          "Inserisci un indirizzo email valido."
-        );
+        setError(t("login.errorInvalidEmail"));
 
       } else {
 
-        setError(
-          "Accesso non riuscito. Riprova."
-        );
+        setError(t("login.errorGeneric"));
       }
 
     } finally {
@@ -988,7 +985,7 @@ useEffect(() => {
 
     if (!cleanEmail) {
       setLoginNotice("");
-      setError("Inserisci la tua email, poi tocca \"Password dimenticata?\".");
+      setError(t("login.resetMissingEmail"));
       return;
     }
 
@@ -1003,9 +1000,7 @@ useEffect(() => {
       console.error(err);
     } finally {
       setSendingReset(false);
-      setLoginNotice(
-        "Se esiste un account con questa email, riceverai un link per reimpostare la password."
-      );
+      setLoginNotice(t("login.resetSent"));
     }
   }
 
@@ -1063,7 +1058,7 @@ useEffect(() => {
   departments
 }) {
   if (!isManagerProfile(profile)) {
-    setError("Solo un manager può modificare i turni.");
+    setError(t("shiftEditor.errorManagerOnly"));
     return;
   }
 
@@ -1085,7 +1080,7 @@ useEffect(() => {
     endMinutes >= 1440 ||
     cleanDepartments.length === 0
   ) {
-    setError("Controlla dipendente, orario e dipartimento del turno.");
+    setError(t("shiftEditor.errorInvalid"));
     return;
   }
 
@@ -1099,14 +1094,12 @@ useEffect(() => {
   ];
 
   if (uniqueDates.length === 0) {
-    setError("Seleziona almeno una data valida.");
+    setError(t("shiftEditor.errorNoDate"));
     return;
   }
 
   if (durationMinutes(startMinutes, endMinutes) > 16 * 60) {
-    setError(
-      "La durata del turno supera le 16 ore. Controlla orario di inizio e fine."
-    );
+    setError(t("shiftEditor.errorTooLong"));
     return;
   }
 
@@ -1123,9 +1116,7 @@ useEffect(() => {
   );
 
   if (hasOverlap) {
-    setError(
-      "Questo dipendente ha già un turno che si sovrappone all'orario selezionato."
-    );
+    setError(t("shiftEditor.errorOverlap"));
     return;
   }
 
@@ -1157,7 +1148,7 @@ useEffect(() => {
     setSelectedShift(null);
   } catch (err) {
     console.error(err);
-    setError("Impossibile salvare il turno.");
+    setError(t("shiftEditor.errorSave"));
   }
 }
 
@@ -1168,9 +1159,7 @@ useEffect(() => {
   async function deleteShift(shift) {
 
     const confirmed =
-      window.confirm(
-        "Eliminare questo turno?"
-      );
+      window.confirm(t("shiftEditor.deleteConfirm"));
 
     if (!confirmed) {
       return;
@@ -1193,9 +1182,7 @@ useEffect(() => {
 
       console.error(err);
 
-      setError(
-        "Impossibile eliminare il turno."
-      );
+      setError(t("shiftEditor.errorDelete"));
     }
   }
 
@@ -1282,9 +1269,7 @@ useEffect(() => {
   ) {
 
     const confirmed =
-      window.confirm(
-        "Eliminare questo turno predefinito?"
-      );
+      window.confirm(t("presets.deleteConfirm"));
 
     if (!confirmed) {
       return;
@@ -1304,9 +1289,7 @@ useEffect(() => {
 
       console.error(err);
 
-      setError(
-        "Could not delete shift preset."
-      );
+      setError(t("presets.errorDelete"));
 
       throw err;
     }
@@ -1380,9 +1363,7 @@ async function createDayOffRequest({
 
     if (duplicateRequest) {
 
-      setError(
-        "Hai già una richiesta in attesa per questo turno."
-      );
+      setError(t("requests.errorDuplicate"));
 
       return;
     }
@@ -1454,9 +1435,7 @@ replacementShiftID:
       err
     );
 
-    setError(
-      "Impossibile inviare la richiesta."
-    );
+    setError(t("requests.errorCreate"));
 
     throw err;
   }
@@ -1505,9 +1484,7 @@ async function approveRequest(
     }
 
     if (!timetableEmployee) {
-      throw new Error(
-        "Impossibile trovare questo dipendente nell’orario. Collega prima la sua email di accesso."
-      );
+      throw new Error(t("requests.errorEmployeeNotFound"));
     }
 
     const batch = writeBatch(db);
@@ -1530,15 +1507,11 @@ async function approveRequest(
         request.proposedStart === null ||
         request.proposedEnd === null
       ) {
-        throw new Error(
-          "Alla richiesta di cambio turno manca il turno o il nuovo orario."
-        );
+        throw new Error(t("requests.errorChangeMissing"));
       }
 
       if (durationMinutes(request.proposedStart, request.proposedEnd) > 16 * 60) {
-        throw new Error(
-          "La durata richiesta supera le 16 ore. Controlla inizio e fine."
-        );
+        throw new Error(t("requests.errorChangeTooLong"));
       }
 
       const originalShift = shifts.find(
@@ -1564,9 +1537,7 @@ async function approveRequest(
             )
         )
       ) {
-        throw new Error(
-          "Il nuovo orario si sovrappone a un altro turno di questo dipendente."
-        );
+        throw new Error(t("requests.errorChangeOverlap"));
       }
 
       batch.update(doc(db, "shifts", request.shiftID), {
@@ -1576,7 +1547,7 @@ async function approveRequest(
       });
     } else if (request.type === "Shift Swap") {
       if (!request.shiftID || !request.replacementShiftID) {
-        throw new Error("Alla richiesta Shift Swap manca uno dei turni.");
+        throw new Error(t("requests.errorSwapMissing"));
       }
 
       const requestedShift = shifts.find(
@@ -1587,9 +1558,7 @@ async function approveRequest(
       );
 
       if (!requestedShift || !replacementShift) {
-        throw new Error(
-          "Uno dei turni in questo scambio non può essere trovato."
-        );
+        throw new Error(t("requests.errorSwapNotFound"));
       }
 
       const swapCreatesOverlap = [
@@ -1606,9 +1575,7 @@ async function approveRequest(
       );
 
       if (swapCreatesOverlap) {
-        throw new Error(
-          "Questo scambio creerebbe turni sovrapposti per uno dei dipendenti."
-        );
+        throw new Error(t("requests.errorSwapOverlap"));
       }
 
       batch.update(doc(db, "shifts", request.shiftID), {
@@ -1620,7 +1587,9 @@ async function approveRequest(
         updatedAt: serverTimestamp()
       });
     } else {
-      throw new Error(`Tipo di richiesta non supportato: ${request.type}`);
+      throw new Error(
+        t("requests.errorUnsupportedType", { type: request.type })
+      );
     }
 
     const cleanComment = managerComment.trim();
@@ -1638,7 +1607,7 @@ async function approveRequest(
     setError("");
   } catch (err) {
     console.error("Approve request error:", err);
-    setError(err.message || "Impossibile approvare la richiesta.");
+    setError(err.message || t("requests.errorApprove"));
     throw err;
   }
 }
@@ -1700,9 +1669,7 @@ async function rejectRequest(
       err
     );
 
-    setError(
-      "Impossibile rifiutare la richiesta."
-    );
+    setError(t("requests.errorReject"));
 
     throw err;
   }
@@ -1816,7 +1783,7 @@ async function rejectRequest(
       return;
     }
     if (!isManagerProfile(profile)) {
-      setError("Solo un manager può aggiungere dipendenti.");
+      setError(t("employees.errorManagerOnly"));
       return;
     }
 
@@ -1828,7 +1795,7 @@ async function rejectRequest(
       return;
     }
     if (!isValidEmailAddress(cleanEmail)) {
-      setError("Inserisci un indirizzo email valido.");
+      setError(t("login.errorInvalidEmail"));
       return;
     }
     if (
@@ -1844,7 +1811,7 @@ async function rejectRequest(
         employee.email?.trim().toLowerCase() === cleanEmail
     );
     if (existingEmployee?.authUID) {
-      setError("Esiste già un dipendente con accesso per questa email.");
+      setError(t("employees.errorAlreadyExists"));
       return;
     }
 
@@ -1933,8 +1900,11 @@ async function rejectRequest(
       setShowAddEmployee(false);
       setAppNotice(
         emailSent
-          ? `Accesso creato per ${cleanName}. Abbiamo inviato a ${cleanEmail} un’email con il link per scegliere la password.`
-          : `Accesso creato per ${cleanName}, ma l’email non è stata inviata. Il dipendente può usare “Password dimenticata?” nella schermata di accesso.`
+          ? t("employees.noticeCreatedEmailSent", {
+              name: cleanName,
+              email: cleanEmail
+            })
+          : t("employees.noticeCreatedNoEmail", { name: cleanName })
       );
     } catch (err) {
       console.error("Employee provisioning error:", err);
@@ -1946,13 +1916,11 @@ async function rejectRequest(
           await deleteUser(createdUser);
         } catch (rollbackError) {
           console.error("Provisioning rollback error:", rollbackError);
-          setError(
-            "Account creato ma profilo non completato. Contatta l’amministratore Firebase prima di riprovare con questa email."
-          );
+          setError(t("employees.errorRollback"));
           return;
         }
       }
-      setError(provisioningErrorMessage(err));
+      setError(provisioningErrorMessage(err, lang));
     } finally {
       try {
         await signOut(provisioningAuth);
@@ -1982,17 +1950,21 @@ async function rejectRequest(
           employee.id
       );
 
-    let message =
-      `Eliminare ${employee.name}? Verrà rimosso anche il suo accesso all’app.`;
+    let message = t("employees.deleteConfirmBase", {
+      name: employee.name
+    });
 
     if (
       employeeShifts.length > 0
     ) {
 
-      message +=
-        `\n\nQuesto dipendente ha ${employeeShifts.length} turn${
-          employeeShifts.length === 1 ? "o" : "i"
-        }. Anche i turni verranno eliminati.`;
+      message += t("employees.deleteConfirmShifts", {
+        count: employeeShifts.length,
+        unit:
+          employeeShifts.length === 1
+            ? t("common.shiftSingular")
+            : t("common.shiftPlural")
+      });
     }
 
     const confirmed =
@@ -2044,9 +2016,7 @@ async function rejectRequest(
 
       console.error(err);
 
-      setError(
-        "Impossibile eliminare il dipendente."
-      );
+      setError(t("employees.errorDelete"));
     }
   }
 
@@ -2067,7 +2037,7 @@ async function rejectRequest(
         <div className="spinner" />
 
         <p>
-          Connessione...
+          {t("common.connecting")}
         </p>
 
       </div>
@@ -2084,6 +2054,8 @@ async function rejectRequest(
     return (
       <div className="login-screen">
 
+        <LanguageToggle className="login-lang-toggle" />
+
         <div className="login-brand">
 
           <h1>
@@ -2091,7 +2063,7 @@ async function rejectRequest(
           </h1>
 
           <p>
-            Orario
+            {t("common.appSubtitle")}
           </p>
 
         </div>
@@ -2102,11 +2074,11 @@ async function rejectRequest(
         >
 
           <label className="login-field" htmlFor="login-email">
-            <span>Email</span>
+            <span>{t("login.email")}</span>
             <input
               id="login-email"
               type="email"
-              placeholder="nome@esempio.it"
+              placeholder={t("login.emailPlaceholder")}
               value={email}
               onChange={(event) =>
                 setEmail(
@@ -2119,12 +2091,12 @@ async function rejectRequest(
           </label>
 
           <label className="login-field" htmlFor="login-password">
-            <span>Password</span>
+            <span>{t("login.password")}</span>
             <span className="password-input-wrap">
               <input
                 id="login-password"
                 type={showPassword ? "text" : "password"}
-                placeholder="La tua password"
+                placeholder={t("login.passwordPlaceholder")}
                 value={password}
                 onChange={(event) =>
                   setPassword(
@@ -2138,9 +2110,13 @@ async function rejectRequest(
                 type="button"
                 className="password-eye-button"
                 onClick={() => setShowPassword((value) => !value)}
-                aria-label={showPassword ? "Nascondi password" : "Mostra password"}
+                aria-label={
+                  showPassword
+                    ? t("login.hidePassword")
+                    : t("login.showPassword")
+                }
                 aria-pressed={showPassword}
-                title={showPassword ? "Nascondi password" : "Mostra password"}
+                title={showPassword ? t("login.hidePassword") : t("login.showPassword")}
               >
                 {showPassword ? (
                   <svg
@@ -2201,8 +2177,8 @@ async function rejectRequest(
             }
           >
             {signingIn
-              ? "Accesso in corso..."
-              : "Accedi"}
+              ? t("login.submitting")
+              : t("login.submit")}
           </button>
 
           <button
@@ -2212,14 +2188,14 @@ async function rejectRequest(
             disabled={sendingReset}
           >
             {sendingReset
-              ? "Invio in corso..."
-              : "Password dimenticata?"}
+              ? t("login.sendingReset")
+              : t("login.forgotPassword")}
           </button>
 
         </form>
 
         <p className="private-text">
-          Orario privato dei dipendenti
+          {t("login.privateText")}
         </p>
 
       </div>
@@ -2232,13 +2208,12 @@ async function rejectRequest(
       <div className="login-screen">
         <div className="login-brand">
           <h1>VOLUME</h1>
-          <p>Orario</p>
+          <p>{t("common.appSubtitle")}</p>
         </div>
 
         <div className="login-card">
           <div className="error-message" role="alert">
-            {error ||
-              "Il tuo profilo VOLUME non è attivo. Contatta il manager per verificare l’accesso."}
+            {error || t("auth.profileInactive")}
           </div>
 
           <button
@@ -2246,7 +2221,7 @@ async function rejectRequest(
             className="login-submit"
             onClick={handleSignOut}
           >
-            Esci
+            {t("common.signOut")}
           </button>
         </div>
       </div>
@@ -2278,17 +2253,19 @@ async function rejectRequest(
           </strong>
 
           <span>
-            Orario
+            {t("common.appSubtitle")}
           </span>
 
         </div>
 
         <div className="user-area">
+          <LanguageToggle />
+
           <button
             className={pushGranted ? "push-button-active" : undefined}
             onClick={enablePushNotifications}
           >
-            {pushGranted ? "🔔 Notifiche attive" : "🔔 Attiva notifiche"}
+            {pushGranted ? t("push.active") : t("push.enable")}
           </button>
 
           <span>
@@ -2304,14 +2281,14 @@ async function rejectRequest(
             }
           >
             {isManager
-              ? "MANAGER"
-              : "DIPENDENTE"}
+              ? t("common.manager")
+              : t("common.employee")}
           </span>
 
           <button
             onClick={handleSignOut}
           >
-            Esci
+            {t("common.signOut")}
           </button>
 
         </div>
@@ -2323,7 +2300,7 @@ async function rejectRequest(
           <span>{error}</span>
           <button
             type="button"
-            aria-label="Chiudi messaggio"
+            aria-label={t("common.closeMessage")}
             onClick={() => setError("")}
           >
             ×
@@ -2336,7 +2313,7 @@ async function rejectRequest(
           <span>{appNotice}</span>
           <button
             type="button"
-            aria-label="Chiudi messaggio"
+            aria-label={t("common.closeMessage")}
             onClick={() => setAppNotice("")}
           >
             ×
@@ -2360,7 +2337,7 @@ async function rejectRequest(
             )
           }
         >
-          📅 Turni
+          {t("nav.timetable")}
         </button>
 
         <button
@@ -2375,7 +2352,7 @@ async function rejectRequest(
             )
           }
         >
-          👥 Dipendenti
+          {t("nav.employees")}
         </button>
 
         <button
@@ -2388,7 +2365,7 @@ async function rejectRequest(
             setActiveTab("hours")
           }
         >
-          ⏱ Ore
+          {t("nav.hours")}
         </button>
 
         <button
@@ -2403,7 +2380,7 @@ async function rejectRequest(
             )
           }
         >
-          🔄 Richieste
+          {t("nav.requests")}
         </button>
         <button
   className={
@@ -2417,7 +2394,7 @@ async function rejectRequest(
     )
   }
 >
-  🔔 Notifiche
+  {t("nav.notifications")}
 </button>
 
 {isManager && (
@@ -2433,7 +2410,7 @@ async function rejectRequest(
       )
     }
   >
-    💶 Stipendi
+    {t("nav.payroll")}
   </button>
 )}
 
@@ -2450,7 +2427,7 @@ async function rejectRequest(
       )
     }
   >
-    ⚙️ Turni predefiniti
+    {t("nav.presets")}
   </button>
 )}
 

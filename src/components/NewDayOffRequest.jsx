@@ -5,6 +5,7 @@ import {
   minutesToTime,
   startOfDay
 } from "../lib/time.js";
+import { useLanguage } from "../lib/useLanguage.js";
 import TimeOptions from "./TimeOptions.jsx";
 
 // ============================================================
@@ -19,6 +20,7 @@ export default function NewDayOffRequest({
   onClose,
   onSubmit
 }) {
+  const { t, locale } = useLanguage();
   const [selectedShiftID, setSelectedShiftID] = useState("");
   const [requestType, setRequestType] = useState("Day Off");
   const [swapEmployeeID, setSwapEmployeeID] = useState("");
@@ -53,7 +55,7 @@ export default function NewDayOffRequest({
     durationMinutes(newStart, newEnd) > 16 * 60;
 
   function formatShiftDate(date) {
-    return date.toLocaleDateString("it-IT", {
+    return date.toLocaleDateString(locale, {
       weekday: "short",
       day: "numeric",
       month: "long",
@@ -116,15 +118,15 @@ export default function NewDayOffRequest({
       >
         <div className="modal-header">
           <div>
-            <h2 id="new-request-title">Nuova richiesta</h2>
-            <p>Seleziona uno dei tuoi turni programmati</p>
+            <h2 id="new-request-title">{t("newRequest.title")}</h2>
+            <p>{t("newRequest.subtitle")}</p>
           </div>
 
           <button
             className="close-button"
             onClick={onClose}
             disabled={saving}
-            aria-label="Chiudi"
+            aria-label={t("common.close")}
           >
             ×
           </button>
@@ -134,21 +136,19 @@ export default function NewDayOffRequest({
           {shifts.length === 0 ? (
             <div className="empty-panel">
               <div className="coming-icon">📅</div>
-              <h3>Nessun turno programmato</h3>
-              <p>
-                Al momento non hai turni futuri per cui inviare una richiesta.
-              </p>
+              <h3>{t("newRequest.noShiftsTitle")}</h3>
+              <p>{t("newRequest.noShiftsBody")}</p>
             </div>
           ) : (
             <>
               <label>
-                Seleziona il tuo turno
+                {t("newRequest.selectShift")}
                 <select
                   value={selectedShiftID}
                   onChange={(event) => handleSelectShift(event.target.value)}
                   disabled={saving}
                 >
-                  <option value="">Scegli un turno...</option>
+                  <option value="">{t("newRequest.chooseShift")}</option>
                   {shifts.map((shift) => (
                     <option value={shift.id} key={shift.id}>
                       {formatShiftDate(shift.date)}
@@ -165,7 +165,7 @@ export default function NewDayOffRequest({
 
               {selectedShift && (
                 <div className="decision-information">
-                  <strong>Turno selezionato</strong>
+                  <strong>{t("newRequest.selectedShift")}</strong>
                   <span>
                     {formatShiftDate(selectedShift.date)}
                     {" · "}
@@ -189,8 +189,8 @@ export default function NewDayOffRequest({
                   onClick={() => setRequestType("Day Off")}
                   disabled={saving}
                 >
-                  <span>Giorno libero</span>
-                  <small>Richiedi un giorno libero per questo turno</small>
+                  <span>{t("requests.typeDayOff")}</span>
+                  <small>{t("newRequest.dayOffDesc")}</small>
                 </button>
 
                 <button
@@ -203,8 +203,8 @@ export default function NewDayOffRequest({
                   onClick={() => setRequestType("Shift Change")}
                   disabled={saving}
                 >
-                  <span>Cambio turno</span>
-                  <small>Richiedi un orario di lavoro diverso</small>
+                  <span>{t("requests.typeShiftChange")}</span>
+                  <small>{t("newRequest.shiftChangeDesc")}</small>
                 </button>
 
                 <button
@@ -217,15 +217,15 @@ export default function NewDayOffRequest({
                   onClick={() => setRequestType("Shift Swap")}
                   disabled={saving}
                 >
-                  <span>Scambio turno</span>
-                  <small>Scambia questo turno con un altro dipendente</small>
+                  <span>{t("requests.typeShiftSwap")}</span>
+                  <small>{t("newRequest.shiftSwapDesc")}</small>
                 </button>
               </div>
 
               {requestType === "Shift Change" && (
                 <>
                   <label>
-                    Nuovo orario di inizio
+                    {t("newRequest.newStart")}
                     <select
                       value={newStart ?? ""}
                       onChange={(event) =>
@@ -238,7 +238,7 @@ export default function NewDayOffRequest({
                   </label>
 
                   <label>
-                    Nuovo orario di fine
+                    {t("newRequest.newEnd")}
                     <select
                       value={newEnd ?? ""}
                       onChange={(event) =>
@@ -252,11 +252,12 @@ export default function NewDayOffRequest({
 
                   {newStart !== null && newEnd !== null && newStart !== newEnd && (
                     <div className="duration-box">
-                      <span>Nuova durata</span>
+                      <span>{t("shiftEditor.duration")}</span>
                       <strong>{durationText(newStart, newEnd)}</strong>
                       {changeTooLong && (
                         <span className="duration-warning">
-                          {" "}— troppo lunga (massimo 16 ore)
+                          {" "}
+                          {t("shiftEditor.tooLong")}
                         </span>
                       )}
                     </div>
@@ -267,7 +268,7 @@ export default function NewDayOffRequest({
               {requestType === "Shift Swap" && (
                 <>
                   <label>
-                    Scambia con
+                    {t("requests.swapWith")}
                     <select
                       value={swapEmployeeID}
                       onChange={(event) =>
@@ -275,7 +276,7 @@ export default function NewDayOffRequest({
                       }
                       disabled={saving}
                     >
-                      <option value="">Scegli un dipendente...</option>
+                      <option value="">{t("newRequest.chooseEmployee")}</option>
                       {employees
                         .filter((employee) => employee.authUID !== user?.uid)
                         .map((employee) => (
@@ -288,12 +289,11 @@ export default function NewDayOffRequest({
 
                   {swapEmployeeID && (
                     <label>
-                      Turno del collega
+                      {t("requests.theirShift")}
                       {swapShifts.length === 0 ? (
                         <div className="request-warning">
                           <span>
-                            Questo dipendente non ha turni futuri disponibili
-                            per lo scambio.
+                            {t("newRequest.noSwapShifts")}
                           </span>
                         </div>
                       ) : (
@@ -304,7 +304,7 @@ export default function NewDayOffRequest({
                           }
                           disabled={saving}
                         >
-                          <option value="">Scegli il suo turno...</option>
+                          <option value="">{t("newRequest.chooseTheirShift")}</option>
                           {swapShifts.map((shift) => (
                             <option value={shift.id} key={shift.id}>
                               {formatShiftDate(shift.date)}
@@ -324,17 +324,17 @@ export default function NewDayOffRequest({
               )}
 
               <label>
-                Motivo
-                <span className="label-help">Opzionale</span>
+                {t("requests.reason")}
+                <span className="label-help">{t("common.optional")}</span>
                 <textarea
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
                   placeholder={
                     requestType === "Shift Change"
-                      ? "Perché hai bisogno di un orario diverso?"
+                      ? t("newRequest.reasonPlaceholderChange")
                       : requestType === "Shift Swap"
-                        ? "Aggiungi eventuali dettagli sullo scambio..."
-                        : "Perché hai bisogno di questo giorno libero?"
+                        ? t("newRequest.reasonPlaceholderSwap")
+                        : t("newRequest.reasonPlaceholderDayOff")
                   }
                   rows="4"
                   disabled={saving}
@@ -342,11 +342,8 @@ export default function NewDayOffRequest({
               </label>
 
               <div className="request-warning">
-                <strong>Importante</strong>
-                <span>
-                  L’invio di una richiesta non modifica l’orario ufficiale: è
-                  necessaria l’approvazione del manager.
-                </span>
+                <strong>{t("newRequest.important")}</strong>
+                <span>{t("newRequest.warning")}</span>
               </div>
             </>
           )}
@@ -359,7 +356,7 @@ export default function NewDayOffRequest({
                 onClick={onClose}
                 disabled={saving}
               >
-                Annulla
+                {t("common.cancel")}
               </button>
 
               {shifts.length > 0 && (
@@ -378,7 +375,7 @@ export default function NewDayOffRequest({
                       (!swapEmployeeID || !swapShiftID))
                   }
                 >
-                  {saving ? "Invio in corso..." : "Invia richiesta"}
+                  {saving ? t("newRequest.submitting") : t("newRequest.submit")}
                 </button>
               )}
             </div>
