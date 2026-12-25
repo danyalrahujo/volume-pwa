@@ -3,6 +3,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -30,9 +31,22 @@ import ShiftPresetsView from "./components/ShiftPresets.jsx";
 import NotificationsView from "./components/NotificationsView.jsx";
 import PayrollView from "./components/PayrollView.jsx";
 import MyEarningsView from "./components/MyEarningsView.jsx";
+import PermissionsView from "./components/PermissionsView.jsx";
+import AddUserModal from "./components/AddUserModal.jsx";
 import ShiftEditor from "./components/ShiftEditor.jsx";
 import LanguageToggle from "./components/LanguageToggle.jsx";
 import { useLanguage } from "./lib/useLanguage.js";
+import {
+  DEFAULT_MANAGER_PERMISSIONS,
+  ROLES,
+  defaultIncludeInTimetableForRole,
+  getAllowedTabs,
+  getDefaultTabForCapabilities,
+  getEffectiveRole,
+  getUserCapabilities,
+  isLegacyManagerProfile,
+  normalizeManagerPermissions
+} from "./lib/rbac.js";
 import {
   createUserWithEmailAndPassword,
   deleteUser,
@@ -98,8 +112,30 @@ function saveLocalPayrollState(defaults, employeesMap) {
   }
 }
 
-function isManagerProfile(profile) {
-  return profile?.role === "manager";
+function roleBadgeLabel(role, t) {
+  switch (role) {
+    case ROLES.ADMIN:
+      return t("common.admin");
+    case ROLES.MANAGER:
+      return t("common.manager");
+    case ROLES.ACCOUNTANT:
+      return t("common.accountant");
+    default:
+      return t("common.employee");
+  }
+}
+
+function roleDisplayName(role, t) {
+  switch (role) {
+    case ROLES.ADMIN:
+      return t("common.roleAdmin");
+    case ROLES.MANAGER:
+      return t("common.roleManager");
+    case ROLES.ACCOUNTANT:
+      return t("common.roleAccountant");
+    default:
+      return t("common.roleEmployee");
+  }
 }
 
 
@@ -114,11 +150,33 @@ function App() {
   const [profile, setProfile] = useState(null);
 
 const [employees, setEmployees] = useState([]);
+const [usersList, setUsersList] = useState([]);
 const [shifts, setShifts] = useState([]);
 const [shiftPresets, setShiftPresets] = useState([]);
 const [requests, setRequests] = useState([]);
 const [notifications, setNotifications] =
   useState([]);
+
+  const capabilities = useMemo(
+    () => getUserCapabilities(profile),
+    [profile]
+  );
+
+  const visibleUsersList = useMemo(
+    () =>
+      capabilities.isAdmin || capabilities.canManageEmployees
+        ? usersList
+        : [],
+    [capabilities.isAdmin, capabilities.canManageEmployees, usersList]
+  );
+
+  const usersByUid = useMemo(() => {
+    const map = {};
+    visibleUsersList.forEach((item) => {
+      map[item.uid] = item;
+    });
+    return map;
+  }, [visibleUsersList]);
 
   const [loading, setLoading] = useState(true);
 
@@ -136,8 +194,9 @@ const [notifications, setNotifications] =
   );
 
   const [activeTab, setActiveTab] =
-    useState("timetable");
+    useState(null);
   const employeeLinkAttemptRef = useRef("");
+  const legacyUpgradeAttemptRef = useRef("");
     useEffect(() => {
   const handleServiceWorkerMessage = (event) => {
     if (event.data?.type === "VOLUME_NOTIFICATION_OPEN") {
@@ -190,10 +249,39 @@ const [notifications, setNotifications] =
     useState("");
     const [newEmployeeEmail, setNewEmployeeEmail] =
   useState("");
+  const [newUserRole, setNewUserRole] = useState(ROLES.EMPLOYEE);
+  const [newManagerPermissions, setNewManagerPermissions] = useState(() => ({
+    ...DEFAULT_MANAGER_PERMISSIONS
+  }));
+  const [newUserIncludeInTimetable, setNewUserIncludeInTimetable] =
+    useState(true);
   const [newEmployeePayType, setNewEmployeePayType] = useState("shift");
   const [newEmployeeHourlyRate, setNewEmployeeHourlyRate] = useState("");
   const [addingEmployee, setAddingEmployee] = useState(false);
   const [appNotice, setAppNotice] = useState("");
+
+  function openAddUserModal(initialRole = ROLES.EMPLOYEE) {
+    const targetRole = capabilities.isAdmin ? initialRole : ROLES.EMPLOYEE;
+    setNewEmployeeName("");
+    setNewEmployeeEmail("");
+    setNewUserRole(targetRole);
+    setNewManagerPermissions({ ...DEFAULT_MANAGER_PERMISSIONS });
+    setNewUserIncludeInTimetable(defaultIncludeInTimetableForRole(targetRole));
+    setNewEmployeePayType("shift");
+    setNewEmployeeHourlyRate("");
+    setShowAddEmployee(true);
+  }
+
+  function closeAddUserModal() {
+    setShowAddEmployee(false);
+    setNewEmployeeName("");
+    setNewEmployeeEmail("");
+    setNewUserRole(ROLES.EMPLOYEE);
+    setNewManagerPermissions({ ...DEFAULT_MANAGER_PERMISSIONS });
+    setNewUserIncludeInTimetable(true);
+    setNewEmployeePayType("shift");
+    setNewEmployeeHourlyRate("");
+  }
 
   const [payrollDefaults, setPayrollDefaults] = useState(
     () => loadLocalPayrollState().defaults
@@ -295,10 +383,13 @@ const [notifications, setNotifications] =
         if (!currentUser) {
           setProfile(null);
           setEmployees([]);
+          setUsersList([]);
           setShifts([]);
           setShiftPresets([]);
           setRequests([]);
           setNotifications([]);
+          setActiveTab(null);
+          legacyUpgradeAttemptRef.current = "";
           setLoading(false);
           return;
         }
@@ -333,6 +424,58 @@ const [notifications, setNotifications] =
       }
     };
   }, []);
+
+
+  // Automatically promote legacy manager profiles (created before RBAC with
+  // no `permissions` map) to explicit `role: "admin"` once on sign-in.
+  useEffect(() => {
+    if (!user || !profile || !isLegacyManagerProfile(profile)) {
+      return;
+    }
+    if (legacyUpgradeAttemptRef.current === user.uid) {
+      return;
+    }
+    legacyUpgradeAttemptRef.current = user.uid;
+
+    updateDoc(doc(db, "users", user.uid), {
+      role: ROLES.ADMIN,
+      updatedAt: serverTimestamp()
+    }).catch((err) => {
+      console.warn("Legacy manager to admin upgrade skipped:", err);
+    });
+  }, [user, profile]);
+
+  // ==========================================================
+  // USERS (ADMIN & EMPLOYEE MANAGERS)
+  // ==========================================================
+
+  useEffect(() => {
+    if (!user || !profile || (!capabilities.isAdmin && !capabilities.canManageEmployees)) {
+      return;
+    }
+
+    const unsubscribe = onSnapshot(
+      collection(db, "users"),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((document) => {
+          const data = document.data();
+          return {
+            uid: document.id,
+            name: data.name || "",
+            email: data.email || "",
+            role: data.role || ROLES.EMPLOYEE,
+            permissions: data.permissions
+          };
+        });
+        setUsersList(loaded);
+      },
+      (err) => {
+        console.warn("Users directory listener error:", err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user, profile, capabilities.isAdmin, capabilities.canManageEmployees]);
 
 
   // ==========================================================
@@ -398,10 +541,10 @@ authUID:
   }, [user, profile]);
 
 
-  // Link a signed-in employee to their timetable record by email, once.
+  // Link a signed-in user to their timetable record by email, once.
   // Firestore Rules only allow this single-field self-link update.
   useEffect(() => {
-    if (!user || !profile || isManagerProfile(profile)) {
+    if (!user || !profile || capabilities.isAdmin || capabilities.isAccountant) {
       return;
     }
     if (employees.some((employee) => employee.authUID === user.uid)) {
@@ -431,7 +574,7 @@ authUID:
     }).catch((err) => {
       console.error("Could not link employee profile:", err);
     });
-  }, [user, profile, employees]);
+  }, [user, profile, employees, capabilities.isAdmin, capabilities.isAccountant]);
 
 
   // ==========================================================
@@ -608,7 +751,7 @@ useEffect(() => {
 
   let unsubscribe;
 
-  if (profile.role === "manager") {
+  if (capabilities.canManageRequests) {
 
     const requestsQuery =
       query(
@@ -817,7 +960,7 @@ useEffect(() => {
     }
   };
 
-}, [user, profile]);
+}, [user, profile, capabilities.canManageRequests]);
 useEffect(() => {
 
   if (!user || !profile) {
@@ -910,8 +1053,9 @@ useEffect(() => {
 
   // ==========================================================
   // PAYROLL SETTINGS
-  // Managers read all employee rate settings; employees only read
-  // default shift rates + their own rate doc (enforced by Firestore rules).
+  // Admins, accountants, and managers with payroll access read all
+  // employee rate settings; everyone else only reads default shift rates
+  // + their own rate doc (enforced by Firestore rules).
   // ==========================================================
 
   useEffect(() => {
@@ -919,7 +1063,7 @@ useEffect(() => {
       return;
     }
 
-    if (isManagerProfile(profile)) {
+    if (capabilities.canViewPayroll) {
       const unsubscribe = onSnapshot(
         collection(db, "payrollSettings"),
         (snapshot) => {
@@ -992,7 +1136,7 @@ useEffect(() => {
         unsubOwn();
       }
     };
-  }, [user, profile, currentEmployee?.id]);
+  }, [user, profile, capabilities.canViewPayroll, currentEmployee?.id]);
 
 
   // ==========================================================
@@ -1090,7 +1234,7 @@ useEffect(() => {
 
       await signOut(auth);
 
-      setActiveTab("timetable");
+      setActiveTab(null);
 
     } catch (err) {
 
@@ -1132,7 +1276,7 @@ useEffect(() => {
   department,
   departments
 }) {
-  if (!isManagerProfile(profile)) {
+  if (!capabilities.canManageCalendar) {
     setError(t("shiftEditor.errorManagerOnly"));
     return;
   }
@@ -1232,6 +1376,10 @@ useEffect(() => {
   // ==========================================================
 
   async function deleteShift(shift) {
+    if (!capabilities.canManageCalendar) {
+      setError(t("shiftEditor.errorManagerOnly"));
+      return;
+    }
 
     const confirmed =
       window.confirm(t("shiftEditor.deleteConfirm"));
@@ -1267,6 +1415,10 @@ useEffect(() => {
   // ==========================================================
 
   async function addPreset(preset) {
+    if (!capabilities.canManageCalendar) {
+      setError(t("shiftEditor.errorManagerOnly"));
+      return;
+    }
 
     try {
 
@@ -1304,6 +1456,10 @@ useEffect(() => {
     presetID,
     preset
   ) {
+    if (!capabilities.canManageCalendar) {
+      setError(t("shiftEditor.errorManagerOnly"));
+      return;
+    }
 
     try {
 
@@ -1342,6 +1498,10 @@ useEffect(() => {
   async function deletePreset(
     presetID
   ) {
+    if (!capabilities.canManageCalendar) {
+      setError(t("shiftEditor.errorManagerOnly"));
+      return;
+    }
 
     const confirmed =
       window.confirm(t("presets.deleteConfirm"));
@@ -1524,7 +1684,7 @@ async function approveRequest(
   request,
   managerComment = ""
 ) {
-  if (!isManagerProfile(profile) || request.status !== "pending") {
+  if (!capabilities.canManageRequests || request.status !== "pending") {
     return;
   }
 
@@ -1696,7 +1856,7 @@ async function rejectRequest(
   managerComment = ""
 ) {
 
-  if (!isManagerProfile(profile)) {
+  if (!capabilities.canManageRequests) {
     return;
   }
 
@@ -1752,11 +1912,12 @@ async function rejectRequest(
 
 
   // ==========================================================
-  // PAYROLL SETTINGS & EMAIL QUEUE (MANAGER ONLY)
+  // PAYROLL SETTINGS & EMAIL QUEUE (ADMIN / ACCOUNTANT / HANDLE PAYROLL)
   // ==========================================================
 
   async function savePayrollDefaults(nextDefaults) {
-    if (!isManagerProfile(profile)) {
+    if (!capabilities.canHandlePayroll) {
+      setError(t("payroll.errorNoHandlePermission"));
       return;
     }
     const normalized = normalizePayrollDefaults(nextDefaults);
@@ -1791,7 +1952,7 @@ async function rejectRequest(
     nextConfig,
     authUIDOverride = undefined
   ) {
-    if (!isManagerProfile(profile) || !employeeId) {
+    if (!capabilities.canHandlePayroll || !employeeId) {
       return;
     }
     const normalized = normalizeEmployeePayConfig(nextConfig);
@@ -1833,8 +1994,8 @@ async function rejectRequest(
   }
 
   async function queuePayrollEmail(invoice) {
-    if (!isManagerProfile(profile)) {
-      throw new Error("Solo un manager può inviare ricevute stipendio.");
+    if (!capabilities.canHandlePayroll) {
+      throw new Error(t("payroll.errorNoHandlePermission"));
     }
     if (!invoice?.employee?.email) {
       throw new Error("Il dipendente non ha un indirizzo email.");
@@ -1861,14 +2022,79 @@ async function rejectRequest(
 
 
   // ==========================================================
-  // ADD EMPLOYEE
+  // ADMIN ROLE & PRIVILEGE MANAGEMENT
+  // ==========================================================
+
+  async function updateUserRole(targetUser, nextRole) {
+    if (!capabilities.isAdmin || !targetUser?.uid) {
+      return;
+    }
+    if (targetUser.uid === user.uid) {
+      setError(t("permissions.selfAdminLocked"));
+      return;
+    }
+
+    try {
+      const payload = {
+        role: nextRole,
+        updatedAt: serverTimestamp()
+      };
+      if (nextRole === ROLES.MANAGER) {
+        payload.permissions = normalizeManagerPermissions(
+          targetUser.permissions ?? DEFAULT_MANAGER_PERMISSIONS
+        );
+      } else {
+        payload.permissions = deleteField();
+      }
+
+      await updateDoc(doc(db, "users", targetUser.uid), payload);
+      setError("");
+      setAppNotice(
+        t("permissions.roleUpdatedNotice", {
+          name: targetUser.name || targetUser.email,
+          role: roleDisplayName(nextRole, t)
+        })
+      );
+    } catch (err) {
+      console.error("Update user role error:", err);
+      setError(t("permissions.errorUpdate"));
+    }
+  }
+
+  async function updateManagerPermissions(managerUser, nextPermissions) {
+    if (!capabilities.isAdmin || !managerUser?.uid) {
+      return;
+    }
+
+    try {
+      const normalized = normalizeManagerPermissions(nextPermissions);
+      await updateDoc(doc(db, "users", managerUser.uid), {
+        role: ROLES.MANAGER,
+        permissions: normalized,
+        updatedAt: serverTimestamp()
+      });
+      setError("");
+      setAppNotice(
+        t("permissions.updatedNotice", {
+          name: managerUser.name || managerUser.email
+        })
+      );
+    } catch (err) {
+      console.error("Update manager permissions error:", err);
+      setError(t("permissions.errorUpdate"));
+    }
+  }
+
+
+  // ==========================================================
+  // ADD USER / EMPLOYEE
   // ==========================================================
 
   async function addEmployee() {
     if (addingEmployee) {
       return;
     }
-    if (!isManagerProfile(profile)) {
+    if (!capabilities.canManageEmployees && !capabilities.isAdmin) {
       setError(t("employees.errorManagerOnly"));
       return;
     }
@@ -1876,6 +2102,13 @@ async function rejectRequest(
     const cleanName = newEmployeeName.trim();
     const cleanEmail = newEmployeeEmail.trim().toLowerCase();
     const cleanHourlyRate = Number(newEmployeeHourlyRate);
+    const targetRole = capabilities.isAdmin ? newUserRole : ROLES.EMPLOYEE;
+    const shouldCreateTimetableRecord =
+      targetRole === ROLES.EMPLOYEE || newUserIncludeInTimetable;
+    const shouldSaveHourlyRate =
+      shouldCreateTimetableRecord &&
+      capabilities.canHandlePayroll &&
+      newEmployeePayType === "hourly";
 
     if (!cleanName || !cleanEmail) {
       return;
@@ -1885,7 +2118,7 @@ async function rejectRequest(
       return;
     }
     if (
-      newEmployeePayType === "hourly" &&
+      shouldSaveHourlyRate &&
       (!Number.isFinite(cleanHourlyRate) || cleanHourlyRate <= 0)
     ) {
       setError("Inserisci una paga oraria valida maggiore di 0.");
@@ -1896,7 +2129,10 @@ async function rejectRequest(
       (employee) =>
         employee.email?.trim().toLowerCase() === cleanEmail
     );
-    if (existingEmployee?.authUID) {
+    const existingUser = visibleUsersList.find(
+      (account) => account.email?.trim().toLowerCase() === cleanEmail
+    );
+    if (existingEmployee?.authUID || existingUser) {
       setError(t("employees.errorAlreadyExists"));
       return;
     }
@@ -1906,8 +2142,8 @@ async function rejectRequest(
     setAppNotice("");
 
     // Create the login on a secondary Firebase app. Creating a user on the
-    // main auth instance would sign the manager out and sign the new
-    // employee in; the secondary app keeps the manager session untouched.
+    // main auth instance would sign the admin/manager out and sign the new
+    // user in; the secondary app keeps the current session untouched.
     const provisioningApp = initializeApp(
       firebaseConfig,
       `employee-provisioning-${crypto.randomUUID()}`
@@ -1917,7 +2153,7 @@ async function rejectRequest(
     let recordsCreated = false;
 
     try {
-      // Do not persist the new employee session on the manager's device.
+      // Do not persist the new user session on this device.
       await setPersistence(provisioningAuth, inMemoryPersistence);
 
       const credential = await createUserWithEmailAndPassword(
@@ -1927,41 +2163,47 @@ async function rejectRequest(
       );
       createdUser = credential.user;
 
-      // Profile + timetable record are written together. If an unlinked
-      // timetable employee already exists, link that record instead of
-      // creating a duplicate employee.
+      const userPayload = {
+        name: cleanName,
+        email: cleanEmail,
+        role: targetRole,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+      if (targetRole === ROLES.MANAGER) {
+        userPayload.permissions = normalizeManagerPermissions(
+          newManagerPermissions
+        );
+      }
+
       const targetEmployeeId = existingEmployee
         ? existingEmployee.id
         : crypto.randomUUID();
       const batch = writeBatch(db);
-      batch.set(doc(db, "users", createdUser.uid), {
-        name: cleanName,
-        email: cleanEmail,
-        role: "employee",
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+      batch.set(doc(db, "users", createdUser.uid), userPayload);
 
-      if (existingEmployee) {
-        batch.update(doc(db, "employees", targetEmployeeId), {
-          name: cleanName,
-          email: cleanEmail,
-          authUID: createdUser.uid,
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        batch.set(doc(db, "employees", targetEmployeeId), {
-          name: cleanName,
-          email: cleanEmail,
-          authUID: createdUser.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
+      if (shouldCreateTimetableRecord) {
+        if (existingEmployee) {
+          batch.update(doc(db, "employees", targetEmployeeId), {
+            name: cleanName,
+            email: cleanEmail,
+            authUID: createdUser.uid,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          batch.set(doc(db, "employees", targetEmployeeId), {
+            name: cleanName,
+            email: cleanEmail,
+            authUID: createdUser.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
       }
       await batch.commit();
       recordsCreated = true;
 
-      if (newEmployeePayType === "hourly") {
+      if (shouldSaveHourlyRate) {
         await saveEmployeePayConfig(
           targetEmployeeId,
           {
@@ -1983,11 +2225,7 @@ async function rejectRequest(
         console.error("Set-password email error:", emailError);
       }
 
-      setNewEmployeeName("");
-      setNewEmployeeEmail("");
-      setNewEmployeePayType("shift");
-      setNewEmployeeHourlyRate("");
-      setShowAddEmployee(false);
+      closeAddUserModal();
       setAppNotice(
         emailSent
           ? t("employees.noticeCreatedEmailSent", {
@@ -2032,6 +2270,16 @@ async function rejectRequest(
   // ==========================================================
 
   async function deleteEmployee(employee) {
+    if (!capabilities.canManageEmployees) {
+      return;
+    }
+
+    const linkedUser = employee.authUID ? usersByUid[employee.authUID] : null;
+    const linkedRole = linkedUser ? getEffectiveRole(linkedUser) : ROLES.EMPLOYEE;
+    if (!capabilities.isAdmin && linkedRole !== ROLES.EMPLOYEE) {
+      setError(t("employees.errorCannotDeleteElevated"));
+      return;
+    }
 
     const employeeShifts =
       shifts.filter(
@@ -2073,13 +2321,13 @@ async function rejectRequest(
       // Removing the profile revokes app access. The Firebase Auth account
       // itself cannot be deleted for another user from the client SDK, so
       // it may remain as an orphan login with no VOLUME profile. Never
-      // delete a manager profile through employee deletion.
+      // delete an admin/manager/accountant profile through employee deletion.
       if (employee.authUID) {
         const profileRef = doc(db, "users", employee.authUID);
         const profileSnapshot = await getDoc(profileRef);
         if (
           profileSnapshot.exists() &&
-          profileSnapshot.data().role === "employee"
+          getEffectiveRole(profileSnapshot.data()) === ROLES.EMPLOYEE
         ) {
           refs.push(profileRef);
         }
@@ -2093,14 +2341,15 @@ async function rejectRequest(
           .forEach((ref) => batch.delete(ref));
         await batch.commit();
       }
-      // Clean up manager-only pay config for this employee (non-fatal).
-      const remainingConfigs = { ...employeePayConfigs };
-      delete remainingConfigs[employee.id];
-      setEmployeePayConfigs(remainingConfigs);
-      saveLocalPayrollState(payrollDefaults, remainingConfigs);
-      deleteDoc(doc(db, "payrollSettings", `employee_${employee.id}`)).catch(
-        () => {}
-      );
+      if (capabilities.canHandlePayroll) {
+        const remainingConfigs = { ...employeePayConfigs };
+        delete remainingConfigs[employee.id];
+        setEmployeePayConfigs(remainingConfigs);
+        saveLocalPayrollState(payrollDefaults, remainingConfigs);
+        deleteDoc(doc(db, "payrollSettings", `employee_${employee.id}`)).catch(
+          () => {}
+        );
+      }
       setError("");
     } catch (err) {
 
@@ -2318,16 +2567,23 @@ async function rejectRequest(
     );
   }
 
-  const isManager =
-    profile?.role === "manager";
-
   const currentEmployeeId = currentEmployee?.id || null;
+  const allowedTabs = getAllowedTabs(capabilities, Boolean(currentEmployee));
+  const visibleTab = allowedTabs.includes(activeTab)
+    ? activeTab
+    : getDefaultTabForCapabilities(capabilities);
 
-  const managerOnlyTabs = ["employees", "hours", "payroll", "shiftPresets"];
-  const visibleTab =
-    !isManager && managerOnlyTabs.includes(activeTab)
-      ? "timetable"
-      : activeTab;
+  const navConfig = {
+    timetable: { icon: "📅", label: t("nav.labelTimetable") },
+    earnings: { icon: "💶", label: t("nav.labelEarnings") },
+    employees: { icon: "👥", label: t("nav.labelEmployees") },
+    hours: { icon: "⏱", label: t("nav.labelHours") },
+    payroll: { icon: "💶", label: t("nav.labelPayroll") },
+    requests: { icon: "🔄", label: t("nav.labelRequests") },
+    notifications: { icon: "🔔", label: t("nav.labelNotifications") },
+    shiftPresets: { icon: "⚙️", label: t("nav.labelPresets") },
+    permissions: { icon: "🛡️", label: t("nav.labelPermissions") }
+  };
 
 
   // ==========================================================
@@ -2376,16 +2632,8 @@ async function rejectRequest(
               user.email}
           </span>
 
-          <span
-            className={
-              isManager
-                ? "role manager"
-                : "role"
-            }
-          >
-            {isManager
-              ? t("common.manager")
-              : t("common.employee")}
+          <span className={`role ${capabilities.role || ROLES.EMPLOYEE}`}>
+            {roleBadgeLabel(capabilities.role, t)}
           </span>
 
           <button
@@ -2429,119 +2677,32 @@ async function rejectRequest(
 
       <nav
         className={
-          isManager
-            ? "main-navigation manager-nav"
-            : "main-navigation employee-nav"
+          allowedTabs.length <= 4
+            ? "main-navigation employee-nav"
+            : "main-navigation manager-nav"
         }
         aria-label={t("nav.mainAria")}
       >
-
-        <button
-          className={
-            visibleTab === "timetable"
-              ? "nav-button active"
-              : "nav-button"
+        {allowedTabs.map((tabId) => {
+          const item = navConfig[tabId];
+          if (!item) {
+            return null;
           }
-          onClick={() => setActiveTab("timetable")}
-        >
-          <span className="nav-icon" aria-hidden="true">📅</span>
-          <span className="nav-label">{t("nav.labelTimetable")}</span>
-        </button>
-
-        {!isManager && (
-          <button
-            className={
-              visibleTab === "earnings"
-                ? "nav-button active"
-                : "nav-button"
-            }
-            onClick={() => setActiveTab("earnings")}
-          >
-            <span className="nav-icon" aria-hidden="true">💶</span>
-            <span className="nav-label">{t("nav.labelEarnings")}</span>
-          </button>
-        )}
-
-        {isManager && (
-          <button
-            className={
-              visibleTab === "employees"
-                ? "nav-button active"
-                : "nav-button"
-            }
-            onClick={() => setActiveTab("employees")}
-          >
-            <span className="nav-icon" aria-hidden="true">👥</span>
-            <span className="nav-label">{t("nav.labelEmployees")}</span>
-          </button>
-        )}
-
-        {isManager && (
-          <button
-            className={
-              visibleTab === "hours"
-                ? "nav-button active"
-                : "nav-button"
-            }
-            onClick={() => setActiveTab("hours")}
-          >
-            <span className="nav-icon" aria-hidden="true">⏱</span>
-            <span className="nav-label">{t("nav.labelHours")}</span>
-          </button>
-        )}
-
-        {isManager && (
-          <button
-            className={
-              visibleTab === "payroll"
-                ? "nav-button active"
-                : "nav-button"
-            }
-            onClick={() => setActiveTab("payroll")}
-          >
-            <span className="nav-icon" aria-hidden="true">💶</span>
-            <span className="nav-label">{t("nav.labelPayroll")}</span>
-          </button>
-        )}
-
-        <button
-          className={
-            visibleTab === "requests"
-              ? "nav-button active"
-              : "nav-button"
-          }
-          onClick={() => setActiveTab("requests")}
-        >
-          <span className="nav-icon" aria-hidden="true">🔄</span>
-          <span className="nav-label">{t("nav.labelRequests")}</span>
-        </button>
-
-        <button
-          className={
-            visibleTab === "notifications"
-              ? "nav-button active"
-              : "nav-button"
-          }
-          onClick={() => setActiveTab("notifications")}
-        >
-          <span className="nav-icon" aria-hidden="true">🔔</span>
-          <span className="nav-label">{t("nav.labelNotifications")}</span>
-        </button>
-
-        {isManager && (
-          <button
-            className={
-              visibleTab === "shiftPresets"
-                ? "nav-button active"
-                : "nav-button"
-            }
-            onClick={() => setActiveTab("shiftPresets")}
-          >
-            <span className="nav-icon" aria-hidden="true">⚙️</span>
-            <span className="nav-label">{t("nav.labelPresets")}</span>
-          </button>
-        )}
-
+          return (
+            <button
+              key={tabId}
+              className={
+                visibleTab === tabId ? "nav-button active" : "nav-button"
+              }
+              onClick={() => setActiveTab(tabId)}
+            >
+              <span className="nav-icon" aria-hidden="true">
+                {item.icon}
+              </span>
+              <span className="nav-label">{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
 
 
@@ -2559,7 +2720,7 @@ async function rejectRequest(
         <TimetableView
           employees={employees}
           shifts={shifts}
-          isManager={isManager}
+          isManager={capabilities.canManageCalendar}
           currentEmployeeId={currentEmployeeId}
           openAddShift={openAddShift}
           openEditShift={openEditShift}
@@ -2571,7 +2732,7 @@ async function rejectRequest(
       )}
 
 
-      {visibleTab === "earnings" && !isManager && (
+      {visibleTab === "earnings" && (
 
         <MyEarningsView
           month={month}
@@ -2585,38 +2746,15 @@ async function rejectRequest(
       )}
 
 
-      {visibleTab === "employees" && isManager && (
+      {visibleTab === "employees" && capabilities.canManageEmployees && (
 
         <EmployeesView
           employees={employees}
           shifts={shifts}
-          isManager={isManager}
-          showAddEmployee={
-            showAddEmployee
-          }
-          setShowAddEmployee={
-            setShowAddEmployee
-          }
-          newEmployeeName={
-            newEmployeeName
-          }
-          setNewEmployeeName={
-            setNewEmployeeName
-          }
-          newEmployeeEmail={
-  newEmployeeEmail
-}
-setNewEmployeeEmail={
-  setNewEmployeeEmail
-}
-          newEmployeePayType={newEmployeePayType}
-          setNewEmployeePayType={setNewEmployeePayType}
-          newEmployeeHourlyRate={newEmployeeHourlyRate}
-          setNewEmployeeHourlyRate={setNewEmployeeHourlyRate}
-          addEmployee={
-            addEmployee
-          }
-          addingEmployee={addingEmployee}
+          usersByUid={usersByUid}
+          canManageEmployees={capabilities.canManageEmployees}
+          isAdmin={capabilities.isAdmin}
+          onOpenAddEmployee={openAddUserModal}
           deleteEmployee={
             deleteEmployee
           }
@@ -2625,7 +2763,7 @@ setNewEmployeeEmail={
       )}
 
 
-      {visibleTab === "hours" && isManager && (
+      {visibleTab === "hours" && capabilities.canViewHours && (
 
         <HoursView
           month={month}
@@ -2640,7 +2778,7 @@ setNewEmployeeEmail={
       {visibleTab === "requests" && (
 
  <RequestsView
-  isManager={isManager}
+  isManager={capabilities.canManageRequests}
   profile={profile}
   user={user}
   requests={requests}
@@ -2659,12 +2797,13 @@ setNewEmployeeEmail={
 
 )}
 
-{visibleTab === "payroll" && isManager && (
+{visibleTab === "payroll" && capabilities.canViewPayroll && (
   <PayrollView
     month={month}
     setMonth={setMonth}
     employees={employees}
     shifts={shifts}
+    canHandlePayroll={capabilities.canHandlePayroll}
     payrollDefaults={payrollDefaults}
     employeePayConfigs={employeePayConfigs}
     payrollSyncWarning={payrollSyncWarning}
@@ -2674,12 +2813,22 @@ setNewEmployeeEmail={
   />
 )}
 
-{visibleTab === "shiftPresets" && isManager && (
+{visibleTab === "shiftPresets" && capabilities.canManagePresets && (
   <ShiftPresetsView
     shiftPresets={shiftPresets}
     onAddPreset={addPreset}
     onUpdatePreset={updatePreset}
     onDeletePreset={deletePreset}
+  />
+)}
+
+{visibleTab === "permissions" && capabilities.canManagePermissions && (
+  <PermissionsView
+    users={visibleUsersList}
+    currentUserId={user.uid}
+    onOpenAddUser={openAddUserModal}
+    onUpdateUserRole={updateUserRole}
+    onUpdateManagerPermissions={updateManagerPermissions}
   />
 )}
 
@@ -2697,7 +2846,7 @@ setNewEmployeeEmail={
 
 {/* SHIFT EDITOR */}
 
-{showEditor && (
+{showEditor && capabilities.canManageCalendar && (
   <ShiftEditor
     shift={selectedShift}
     date={editorDate}
@@ -2710,6 +2859,32 @@ setNewEmployeeEmail={
     }}
     onSave={saveShift}
     onDelete={deleteShift}
+  />
+)}
+
+{/* ADD USER / EMPLOYEE MODAL */}
+
+{showAddEmployee && (capabilities.canManageEmployees || capabilities.isAdmin) && (
+  <AddUserModal
+    isAdmin={capabilities.isAdmin}
+    canHandlePayroll={capabilities.canHandlePayroll}
+    name={newEmployeeName}
+    setName={setNewEmployeeName}
+    email={newEmployeeEmail}
+    setEmail={setNewEmployeeEmail}
+    role={newUserRole}
+    setRole={setNewUserRole}
+    managerPermissions={newManagerPermissions}
+    setManagerPermissions={setNewManagerPermissions}
+    includeInTimetable={newUserIncludeInTimetable}
+    setIncludeInTimetable={setNewUserIncludeInTimetable}
+    payType={newEmployeePayType}
+    setPayType={setNewEmployeePayType}
+    hourlyRate={newEmployeeHourlyRate}
+    setHourlyRate={setNewEmployeeHourlyRate}
+    submitting={addingEmployee}
+    onClose={closeAddUserModal}
+    onSubmit={addEmployee}
   />
 )}
 

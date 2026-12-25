@@ -30,8 +30,15 @@ export const TRANSLATIONS = {
     "common.loading": "Caricamento...",
     "common.connecting": "Connessione...",
     "common.signOut": "Esci",
+    "common.admin": "ADMIN",
     "common.manager": "MANAGER",
+    "common.accountant": "CONTABILE",
     "common.employee": "DIPENDENTE",
+    "common.roleAdmin": "Amministratore",
+    "common.roleManager": "Manager",
+    "common.roleAccountant": "Contabile",
+    "common.roleEmployee": "Dipendente",
+    "common.you": "Tu",
     "common.employeeFallback": "Dipendente",
     "common.employeesCount": "{count} dipendenti",
     "common.shiftSingular": "turno",
@@ -75,6 +82,7 @@ export const TRANSLATIONS = {
     "nav.presets": "⚙️ Turni predefiniti",
     "nav.payroll": "💶 Stipendi",
     "nav.earnings": "💶 Guadagni",
+    "nav.permissions": "🛡️ Permessi",
     "nav.labelTimetable": "Turni",
     "nav.labelEmployees": "Dipendenti",
     "nav.labelHours": "Ore",
@@ -83,6 +91,7 @@ export const TRANSLATIONS = {
     "nav.labelPresets": "Predefiniti",
     "nav.labelPayroll": "Stipendi",
     "nav.labelEarnings": "Guadagni",
+    "nav.labelPermissions": "Permessi",
     "nav.mainAria": "Navigazione principale",
     "push.enable": "🔔 Attiva notifiche",
     "push.active": "🔔 Notifiche attive",
@@ -190,6 +199,27 @@ export const TRANSLATIONS = {
     "employees.namePlaceholder": "Es. Marco",
     "employees.emailLabel": "Email del dipendente",
     "employees.emailPlaceholder": "Es. marco@esempio.it",
+    "employees.roleLabel": "Ruolo",
+    "employees.roleHelpAdmin":
+      "Accesso completo a tutte le funzioni, stipendi, calendario, dipendenti e gestione permessi.",
+    "employees.roleHelpManager":
+      "Accesso configurabile dall’amministratore. Seleziona i privilegi iniziali qui sotto o modificali in qualsiasi momento dalla scheda Permessi.",
+    "employees.roleHelpAccountant":
+      "Privilegi preassegnati: visualizzazione ore lavorate, gestione completa stipendi, tariffe, pagamenti, ricevute PDF e invio email.",
+    "employees.roleHelpEmployee":
+      "Accesso standard dipendente: visualizza l’orario, i propri guadagni personali e invia richieste di turno.",
+    "employees.roleLockedEmployee":
+      "I manager possono creare solo account Dipendente. Solo un Amministratore può assegnare ruoli elevati.",
+    "employees.managerPrivilegesLabel": "Privilegi iniziali del manager",
+    "employees.includeInTimetable":
+      "Includi anche nell’orario turni e negli stipendi",
+    "employees.payTypeLabel": "Modalità di retribuzione",
+    "employees.payTypeShift": "A turno (predefinito: mezzo / intero)",
+    "employees.payTypeHourly": "Tariffa oraria (€/ora)",
+    "employees.hourlyRateLabel": "Paga oraria (€ / ora)",
+    "employees.hourlyRatePlaceholder": "Es. 10.00",
+    "employees.errorCannotDeleteElevated":
+      "Solo un amministratore può rimuovere questo profilo.",
     "employees.creating": "Creazione accesso...",
     "employees.createSubmit": "Aggiungi e crea accesso",
     "employees.errorManagerOnly": "Solo un manager può aggiungere dipendenti.",
@@ -366,6 +396,67 @@ export const TRANSLATIONS = {
     "notifications.emptyBody": "Sei al passo con gli aggiornamenti.",
     "notifications.badgeTimetable": "Orario",
 
+    // Payroll RBAC
+    "payroll.subtitleFull":
+      "Calcolo automatico da turni e ore · Gestione tariffe, pagamenti e ricevute PDF",
+    "payroll.subtitleReadOnly":
+      "Calcolo automatico da turni e ore · Accesso in sola lettura",
+    "payroll.readOnlyBanner":
+      "Modalità sola lettura: puoi consultare importi e dettagli dei turni. Solo un Amministratore, un Contabile o un Manager con permesso «Gestisci stipendi e pagamenti» può modificare le tariffe o confermare pagamenti.",
+    "payroll.errorNoHandlePermission":
+      "Non hai il permesso per modificare le tariffe o inviare ricevute stipendio.",
+
+    // Admin Permissions View
+    "permissions.title": "Ruoli e Permessi",
+    "permissions.subtitle":
+      "Gestisci i ruoli degli utenti e assegna privilegi specifici ai manager",
+    "permissions.addUser": "+ Aggiungi utente",
+    "permissions.kpiAdmins": "Amministratori",
+    "permissions.kpiManagers": "Manager",
+    "permissions.kpiAccountants": "Contabili",
+    "permissions.kpiEmployees": "Dipendenti",
+    "permissions.managersSectionTitle": "Privilegi dei Manager",
+    "permissions.managersSectionSubtitle":
+      "Attiva o disattiva in tempo reale cosa può vedere e modificare ciascun manager.",
+    "permissions.noManagersTitle": "Nessun manager configurato",
+    "permissions.noManagersBody":
+      "Aggiungi un nuovo utente con ruolo Manager oppure cambia il ruolo di un utente nell’elenco qui sotto per assegnargli privilegi personalizzati.",
+    "permissions.allUsersTitle": "Tutti gli account e ruoli",
+    "permissions.allUsersSubtitle":
+      "Assegna o modifica il ruolo di ogni utente. Gli amministratori hanno sempre accesso completo; i contabili gestiscono automaticamente stipendi e pagamenti.",
+    "permissions.filterAll": "Tutti",
+    "permissions.roleSelectLabel": "Ruolo",
+    "permissions.selfAdminLocked":
+      "Non puoi rimuovere il tuo stesso ruolo di amministratore.",
+    "permissions.permManageCalendar": "Aggiungi e aggiorna calendario",
+    "permissions.permManageCalendarDesc":
+      "Crea, modifica ed elimina turni, pubblica l’orario, condividi su WhatsApp e gestisci i turni predefiniti.",
+    "permissions.permManageRequests": "Gestisci richieste turni",
+    "permissions.permManageRequestsDesc":
+      "Visualizza tutte le richieste dei dipendenti e approva o rifiuta ferie, cambi e scambi turno.",
+    "permissions.permManageEmployees": "Gestisci dipendenti e ore",
+    "permissions.permManageEmployeesDesc":
+      "Visualizza il riepilogo ore lavorate e aggiungi o rimuovi account dipendente.",
+    "permissions.permViewPayroll": "Visualizza stipendi",
+    "permissions.permViewPayrollDesc":
+      "Consulta i calcoli degli stipendi, i totali e i dettagli turni in sola lettura.",
+    "permissions.permHandlePayroll": "Gestisci stipendi e pagamenti",
+    "permissions.permHandlePayrollDesc":
+      "Modifica tariffe predefinite e individuali, segna pagamenti, scarica ricevute PDF e invia email automatiche.",
+    "permissions.summaryFullAccess": "Accesso completo a tutte le sezioni",
+    "permissions.summaryAccountant":
+      "Preassegnato: Ore · Visualizza stipendi · Gestisci stipendi e pagamenti",
+    "permissions.summaryEmployee":
+      "Orario personale · I miei guadagni · Le mie richieste",
+    "permissions.summaryNoPrivileges":
+      "Nessun privilegio manager attivo (sola lettura)",
+    "permissions.activeCount": "{count} attivi",
+    "permissions.updatedNotice": "Permessi aggiornati per {name}.",
+    "permissions.roleUpdatedNotice": "Ruolo di {name} aggiornato a {role}.",
+    "permissions.errorUpdate":
+      "Impossibile aggiornare ruoli o permessi. Verifica che firestore.rules sia pubblicato.",
+    "permissions.emptyUsers": "Nessun utente trovato per questo filtro.",
+
     // Error Boundary
     "errorBoundary.title": "Qualcosa è andato storto",
     "errorBoundary.body":
@@ -388,8 +479,15 @@ export const TRANSLATIONS = {
     "common.loading": "Loading...",
     "common.connecting": "Connecting...",
     "common.signOut": "Sign out",
+    "common.admin": "ADMIN",
     "common.manager": "MANAGER",
+    "common.accountant": "ACCOUNTANT",
     "common.employee": "EMPLOYEE",
+    "common.roleAdmin": "Admin",
+    "common.roleManager": "Manager",
+    "common.roleAccountant": "Accountant",
+    "common.roleEmployee": "Employee",
+    "common.you": "You",
     "common.employeeFallback": "Employee",
     "common.employeesCount": "{count} employees",
     "common.shiftSingular": "shift",
@@ -433,6 +531,7 @@ export const TRANSLATIONS = {
     "nav.presets": "⚙️ Shift presets",
     "nav.payroll": "💶 Payroll",
     "nav.earnings": "💶 Earnings",
+    "nav.permissions": "🛡️ Permissions",
     "nav.labelTimetable": "Timetable",
     "nav.labelEmployees": "Employees",
     "nav.labelHours": "Hours",
@@ -441,6 +540,7 @@ export const TRANSLATIONS = {
     "nav.labelPresets": "Presets",
     "nav.labelPayroll": "Payroll",
     "nav.labelEarnings": "Earnings",
+    "nav.labelPermissions": "Access",
     "nav.mainAria": "Main navigation",
     "push.enable": "🔔 Enable notifications",
     "push.active": "🔔 Notifications active",
@@ -547,6 +647,27 @@ export const TRANSLATIONS = {
     "employees.namePlaceholder": "e.g. Mike",
     "employees.emailLabel": "Employee email",
     "employees.emailPlaceholder": "e.g. mike@example.com",
+    "employees.roleLabel": "Role",
+    "employees.roleHelpAdmin":
+      "Full unrestricted access to every section, payroll, timetable, employees, and role/privilege management.",
+    "employees.roleHelpManager":
+      "Admin-configurable privileges. Pick initial privileges below or adjust them anytime from the Access tab.",
+    "employees.roleHelpAccountant":
+      "Pre-assigned privileges: view worked hours, full payroll management, pay rates, employee payments, PDF invoices, and email delivery.",
+    "employees.roleHelpEmployee":
+      "Standard employee access: view schedule, check private earnings, and submit shift requests.",
+    "employees.roleLockedEmployee":
+      "Managers can only create Employee accounts. Only an Admin can assign elevated roles.",
+    "employees.managerPrivilegesLabel": "Initial manager privileges",
+    "employees.includeInTimetable":
+      "Also include in shift schedule & payroll list",
+    "employees.payTypeLabel": "Pay scheme",
+    "employees.payTypeShift": "Per shift (default: half / full shift)",
+    "employees.payTypeHourly": "Hourly rate (€/hr)",
+    "employees.hourlyRateLabel": "Hourly rate (€ / hour)",
+    "employees.hourlyRatePlaceholder": "e.g. 10.00",
+    "employees.errorCannotDeleteElevated":
+      "Only an admin can remove this profile.",
     "employees.creating": "Creating access...",
     "employees.createSubmit": "Add & create access",
     "employees.errorManagerOnly": "Only a manager can add employees.",
@@ -721,6 +842,67 @@ export const TRANSLATIONS = {
     "notifications.emptyTitle": "No notifications",
     "notifications.emptyBody": "You are all caught up.",
     "notifications.badgeTimetable": "Timetable",
+
+    // Payroll RBAC
+    "payroll.subtitleFull":
+      "Automatic calculation from shifts & hours · Manage rates, payments, and PDF invoices",
+    "payroll.subtitleReadOnly":
+      "Automatic calculation from shifts & hours · Read-only access",
+    "payroll.readOnlyBanner":
+      "Read-only mode: you can inspect amounts and shift breakdowns. Only an Admin, Accountant, or Manager with “Handle payroll & payments” permission can edit rates or confirm payments.",
+    "payroll.errorNoHandlePermission":
+      "You do not have permission to edit rates or send payroll invoices.",
+
+    // Admin Permissions View
+    "permissions.title": "Roles & Permissions",
+    "permissions.subtitle":
+      "Manage user roles and grant tailored privileges to managers",
+    "permissions.addUser": "+ Add user",
+    "permissions.kpiAdmins": "Admins",
+    "permissions.kpiManagers": "Managers",
+    "permissions.kpiAccountants": "Accountants",
+    "permissions.kpiEmployees": "Employees",
+    "permissions.managersSectionTitle": "Manager Privileges",
+    "permissions.managersSectionSubtitle":
+      "Toggle in real time what each manager is allowed to view and modify.",
+    "permissions.noManagersTitle": "No managers yet",
+    "permissions.noManagersBody":
+      "Add a new user with the Manager role or change an existing user’s role below to configure custom privileges.",
+    "permissions.allUsersTitle": "All Accounts & Roles",
+    "permissions.allUsersSubtitle":
+      "Assign or update each user’s role. Admins always have full access; Accountants have pre-assigned payroll and payment privileges.",
+    "permissions.filterAll": "All",
+    "permissions.roleSelectLabel": "Role",
+    "permissions.selfAdminLocked":
+      "You cannot remove your own admin role.",
+    "permissions.permManageCalendar": "Add & update calendar",
+    "permissions.permManageCalendarDesc":
+      "Create, edit, and delete shifts, publish the schedule, share on WhatsApp, and manage shift presets.",
+    "permissions.permManageRequests": "Manage shift requests",
+    "permissions.permManageRequestsDesc":
+      "Review all employee requests and approve or reject time off, shift changes, and shift swaps.",
+    "permissions.permManageEmployees": "Manage employees & hours",
+    "permissions.permManageEmployeesDesc":
+      "View worked hours summaries and add or remove employee accounts.",
+    "permissions.permViewPayroll": "View payroll",
+    "permissions.permViewPayrollDesc":
+      "Inspect payroll totals, worked hours, and shift breakdowns in read-only mode.",
+    "permissions.permHandlePayroll": "Handle payroll & payments",
+    "permissions.permHandlePayrollDesc":
+      "Edit default and individual rates, mark payments, download PDF invoices, and send automated emails.",
+    "permissions.summaryFullAccess": "Full access to all sections",
+    "permissions.summaryAccountant":
+      "Pre-assigned: Hours · View payroll · Handle payroll & payments",
+    "permissions.summaryEmployee":
+      "Personal schedule · My earnings · My requests",
+    "permissions.summaryNoPrivileges":
+      "No manager privileges enabled (read-only)",
+    "permissions.activeCount": "{count} enabled",
+    "permissions.updatedNotice": "Permissions updated for {name}.",
+    "permissions.roleUpdatedNotice": "{name}’s role updated to {role}.",
+    "permissions.errorUpdate":
+      "Could not update role or permissions. Verify that firestore.rules is published.",
+    "permissions.emptyUsers": "No users match this filter.",
 
     // Error Boundary
     "errorBoundary.title": "Something went wrong",

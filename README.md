@@ -43,6 +43,35 @@ or paste the file into Firebase Console → Firestore Database → Rules and
 publish. Verify in the Rules Playground with a manager and an employee
 account before relying on a change.
 
+## Role-Based Access Control (RBAC)
+
+VOLUME supports four user roles enforced in both the UI (`src/lib/rbac.js`)
+and `firestore.rules`:
+
+- **Admin (`admin`)** — full unrestricted access to every section, payroll,
+  timetable, employees, and the Admin-only **Permessi / Access** view
+  (`PermissionsView.jsx`).
+  - **Existing manager migration:** any existing `users/{uid}` account created
+    before RBAC (`role: "manager"` with no `permissions` map) is immediately
+    recognized as an **Admin** and automatically upgraded to `role: "admin"`
+    on next sign-in.
+- **Manager (`manager`)** — customizable privileges granted/revoked in real
+  time by an Admin from the **Permessi / Access** view (and optionally during
+  user creation):
+  - `manageCalendar` — add/edit/delete shifts, publish timetable, share on
+    WhatsApp, and manage shift presets.
+  - `manageRequests` — review, approve, and reject employee requests.
+  - `manageEmployees` — view worked hours and add/remove `employee` accounts.
+  - `viewPayroll` — read-only access to payroll totals and shift breakdowns.
+  - `handlePayroll` — full payroll & payment management (edit rates, confirm
+    payments, download PDF invoices, send automated emails).
+- **Accountant (`accountant`)** — pre-assigned privileges for **Hours** and
+  full **Payroll & employee payments** (view/edit rates, mark paid, PDF
+  invoices, automated emails) with read-only timetable access and no admin,
+  employee-management, or calendar-editing rights.
+- **Employee (`employee`)** — strict privacy: read-only timetable, private
+  **My earnings**, own shift requests, and notifications.
+
 ## Employee identity
 
 Timetable records live in `employees`; logins live in Firebase Auth with a

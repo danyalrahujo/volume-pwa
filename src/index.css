@@ -3376,3 +3376,437 @@ textarea {
     width: 100%;
   }
 }
+
+
+/* ============================================================
+   ROLE-BASED ACCESS CONTROL & PERMISSIONS VIEW
+   ============================================================ */
+
+.role.admin {
+  background: #173b75;
+  color: white;
+}
+
+.role.manager {
+  background: #111827;
+  color: white;
+}
+
+.role.accountant {
+  background: #0f766e;
+  color: white;
+}
+
+.role.employee {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.employee-card-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.employee-card-name-row h3 {
+  margin: 0;
+}
+
+.role-help-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.form-section-mini-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #64748b;
+  margin-bottom: 2px;
+}
+
+.permissions-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.permissions-kpi-card {
+  padding: 16px 18px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.permissions-kpi-card span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.permissions-kpi-card strong {
+  font-size: 28px;
+  font-weight: 800;
+  color: #111827;
+}
+
+.permissions-kpi-card.admin {
+  border-top: 3px solid #173b75;
+}
+
+.permissions-kpi-card.manager {
+  border-top: 3px solid #111827;
+}
+
+.permissions-kpi-card.accountant {
+  border-top: 3px solid #0f766e;
+}
+
+.permissions-kpi-card.employee {
+  border-top: 3px solid #94a3b8;
+}
+
+.permissions-section {
+  margin-bottom: 28px;
+}
+
+.permissions-section-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.permissions-section-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 750;
+  color: #111827;
+}
+
+.permissions-section-header p {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.permissions-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.payroll-chip.active-chip {
+  background: #173b75;
+  border-color: #173b75;
+  color: white;
+}
+
+.manager-privileges-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.manager-privilege-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.manager-privilege-header {
+  padding: 16px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.manager-privilege-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.manager-privilege-info {
+  min-width: 0;
+}
+
+.manager-privilege-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manager-privilege-name-row h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #111827;
+}
+
+.manager-privilege-info p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}
+
+.permissions-count-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #173b75;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.manager-privilege-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.privilege-toggle-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.privilege-toggle-item.active {
+  background: #f0f6ff;
+  border-color: #93c5fd;
+}
+
+.privilege-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.privilege-toggle-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.privilege-toggle-text small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+/* Native iOS/Android style switch */
+.switch-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 26px;
+}
+
+.switch-wrap input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 0.18s ease;
+}
+
+.switch-slider::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  transition: transform 0.18s ease;
+}
+
+.switch-wrap input:checked + .switch-slider {
+  background: #173b75;
+}
+
+.switch-wrap input:checked + .switch-slider::before {
+  transform: translateX(20px);
+}
+
+.switch-wrap input:disabled + .switch-slider {
+  opacity: 0.55;
+}
+
+.switch-wrap input:focus-visible + .switch-slider {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.users-role-list {
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.user-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #eef2f6;
+}
+
+.user-role-row:last-child {
+  border-bottom: 0;
+}
+
+.user-role-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.user-role-info {
+  min-width: 0;
+}
+
+.user-role-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.user-role-name-row h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #111827;
+}
+
+.self-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.user-role-email {
+  margin: 3px 0 2px;
+  font-size: 13px;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}
+
+.user-role-summary {
+  display: block;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.35;
+}
+
+.user-role-control {
+  flex: 0 0 auto;
+}
+
+.user-role-control select {
+  min-width: 155px;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: white;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.user-role-control select:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 768px) {
+  .permissions-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .manager-privilege-grid {
+    grid-template-columns: 1fr;
+    padding: 12px 14px;
+  }
+
+  .manager-privilege-header {
+    padding: 14px;
+  }
+
+  .user-role-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .user-role-control select {
+    width: 100%;
+    min-height: 44px;
+  }
+}
