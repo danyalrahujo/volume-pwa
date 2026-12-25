@@ -27,6 +27,7 @@ import HoursView from "./components/HoursView.jsx";
 import RequestsView from "./components/RequestsView.jsx";
 import ShiftPresetsView from "./components/ShiftPresets.jsx";
 import NotificationsView from "./components/NotificationsView.jsx";
+import PayrollView from "./components/PayrollView.jsx";
 import ShiftEditor from "./components/ShiftEditor.jsx";
 import {
   createUserWithEmailAndPassword,
@@ -52,6 +53,46 @@ import {
   isValidEmailAddress,
   provisioningErrorMessage
 } from "./lib/employeeProvisioning.js";
+import {
+  DEFAULT_PAYROLL_SETTINGS,
+  normalizeEmployeePayConfig,
+  normalizePayrollDefaults
+} from "./lib/payroll.js";
+
+const PAYROLL_STORAGE_KEY = "volume.payrollSettings.v1";
+
+function loadLocalPayrollState() {
+  try {
+    const raw = window.localStorage.getItem(PAYROLL_STORAGE_KEY);
+    if (!raw) {
+      return { defaults: DEFAULT_PAYROLL_SETTINGS, employees: {} };
+    }
+    const parsed = JSON.parse(raw);
+    const normalizedEmployees = {};
+    if (parsed?.employees && typeof parsed.employees === "object") {
+      Object.entries(parsed.employees).forEach(([id, cfg]) => {
+        normalizedEmployees[id] = normalizeEmployeePayConfig(cfg);
+      });
+    }
+    return {
+      defaults: normalizePayrollDefaults(parsed?.defaults),
+      employees: normalizedEmployees
+    };
+  } catch {
+    return { defaults: DEFAULT_PAYROLL_SETTINGS, employees: {} };
+  }
+}
+
+function saveLocalPayrollState(defaults, employeesMap) {
+  try {
+    window.localStorage.setItem(
+      PAYROLL_STORAGE_KEY,
+      JSON.stringify({ defaults, employees: employeesMap })
+    );
+  } catch {
+    // Ignore storage quota / private mode errors.
+  }
+}
 
 function isManagerProfile(profile) {
   return profile?.role === "manager";
@@ -145,8 +186,18 @@ const [notifications, setNotifications] =
     useState("");
     const [newEmployeeEmail, setNewEmployeeEmail] =
   useState("");
+  const [newEmployeePayType, setNewEmployeePayType] = useState("shift");
+  const [newEmployeeHourlyRate, setNewEmployeeHourlyRate] = useState("");
   const [addingEmployee, setAddingEmployee] = useState(false);
   const [appNotice, setAppNotice] = useState("");
+
+  const [payrollDefaults, setPayrollDefaults] = useState(
+    () => loadLocalPayrollState().defaults
+  );
+  const [employeePayConfigs, setEmployeePayConfigs] = useState(
+    () => loadLocalPayrollState().employees
+  );
+  const [payrollSyncWarning, setPayrollSyncWarning] = useState("");
     async function enablePushNotifications() {
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -819,6 +870,51 @@ useEffect(() => {
   return () => unsubscribe();
 
 }, [user]);
+
+
+  // ==========================================================
+  // PAYROLL SETTINGS (MANAGER ONLY)
+  // ==========================================================
+
+  useEffect(() => {
+    if (!user || !isManagerProfile(profile)) {
+      return;
+    }
+
+    const unsubscribe = onSnapshot(
+      collection(db, "payrollSettings"),
+      (snapshot) => {
+        let nextDefaults = loadLocalPayrollState().defaults;
+        const nextEmployees = {};
+
+        snapshot.docs.forEach((document) => {
+          const data = document.data();
+          if (document.id === "defaults") {
+            nextDefaults = normalizePayrollDefaults(data);
+          } else if (document.id.startsWith("employee_")) {
+            const employeeId =
+              data.employeeId || document.id.slice("employee_".length);
+            nextEmployees[employeeId] = normalizeEmployeePayConfig(data);
+          }
+        });
+
+        setPayrollDefaults(nextDefaults);
+        setEmployeePayConfigs(nextEmployees);
+        saveLocalPayrollState(nextDefaults, nextEmployees);
+        setPayrollSyncWarning("");
+      },
+      (err) => {
+        console.warn("Payroll settings listener fallback to local:", err);
+        if (err?.code === "permission-denied") {
+          setPayrollSyncWarning(
+            "Le tariffe sono salvate in locale su questo dispositivo. Pubblica le nuove regole Firestore (firestore.rules) per sincronizzarle tra dispositivi e abilitare l’invio automatico delle email."
+          );
+        }
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user, profile]);
 
 
   // ==========================================================
@@ -1637,6 +1733,104 @@ async function rejectRequest(
 
 
   // ==========================================================
+  // PAYROLL SETTINGS & EMAIL QUEUE (MANAGER ONLY)
+  // ==========================================================
+
+  async function savePayrollDefaults(nextDefaults) {
+    if (!isManagerProfile(profile)) {
+      return;
+    }
+    const normalized = normalizePayrollDefaults(nextDefaults);
+    setPayrollDefaults(normalized);
+    saveLocalPayrollState(normalized, employeePayConfigs);
+
+    try {
+      await setDoc(
+        doc(db, "payrollSettings", "defaults"),
+        {
+          ...normalized,
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+      setPayrollSyncWarning("");
+      setAppNotice("Tariffe predefinite aggiornate.");
+    } catch (err) {
+      console.warn("Payroll defaults Firestore save fallback:", err);
+      if (err?.code === "permission-denied") {
+        setPayrollSyncWarning(
+          "Tariffe salvate su questo dispositivo. Pubblica firestore.rules per sincronizzarle tra dispositivi."
+        );
+      } else {
+        setError("Impossibile salvare le tariffe nel database.");
+      }
+    }
+  }
+
+  async function saveEmployeePayConfig(employeeId, nextConfig) {
+    if (!isManagerProfile(profile) || !employeeId) {
+      return;
+    }
+    const normalized = normalizeEmployeePayConfig(nextConfig);
+    const updatedMap = {
+      ...employeePayConfigs,
+      [employeeId]: normalized
+    };
+    setEmployeePayConfigs(updatedMap);
+    saveLocalPayrollState(payrollDefaults, updatedMap);
+
+    try {
+      await setDoc(
+        doc(db, "payrollSettings", `employee_${employeeId}`),
+        {
+          employeeId,
+          ...normalized,
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+      setPayrollSyncWarning("");
+    } catch (err) {
+      console.warn("Employee pay config Firestore save fallback:", err);
+      if (err?.code === "permission-denied") {
+        setPayrollSyncWarning(
+          "Tariffa salvata su questo dispositivo. Pubblica firestore.rules per sincronizzarla tra dispositivi."
+        );
+      } else {
+        setError("Impossibile salvare la tariffa del dipendente nel database.");
+      }
+    }
+  }
+
+  async function queuePayrollEmail(invoice) {
+    if (!isManagerProfile(profile)) {
+      throw new Error("Solo un manager può inviare ricevute stipendio.");
+    }
+    if (!invoice?.employee?.email) {
+      throw new Error("Il dipendente non ha un indirizzo email.");
+    }
+
+    try {
+      await addDoc(collection(db, "payrollEmailQueue"), {
+        status: "pending",
+        recipientEmail: invoice.employee.email,
+        recipientName: invoice.employee.name,
+        invoice,
+        createdBy: user.uid,
+        createdAt: serverTimestamp()
+      });
+    } catch (err) {
+      if (err?.code === "permission-denied") {
+        throw new Error(
+          "Permesso negato su payrollEmailQueue: pubblica le regole aggiornate in firestore.rules e configura i secret SMTP/Resend su GitHub, oppure usa “Condividi / Apri Email”."
+        );
+      }
+      throw new Error("Impossibile accodare l’invio automatico della ricevuta.");
+    }
+  }
+
+
+  // ==========================================================
   // ADD EMPLOYEE
   // ==========================================================
 
@@ -1651,12 +1845,20 @@ async function rejectRequest(
 
     const cleanName = newEmployeeName.trim();
     const cleanEmail = newEmployeeEmail.trim().toLowerCase();
+    const cleanHourlyRate = Number(newEmployeeHourlyRate);
 
     if (!cleanName || !cleanEmail) {
       return;
     }
     if (!isValidEmailAddress(cleanEmail)) {
       setError("Inserisci un indirizzo email valido.");
+      return;
+    }
+    if (
+      newEmployeePayType === "hourly" &&
+      (!Number.isFinite(cleanHourlyRate) || cleanHourlyRate <= 0)
+    ) {
+      setError("Inserisci una paga oraria valida maggiore di 0.");
       return;
     }
 
@@ -1698,6 +1900,9 @@ async function rejectRequest(
       // Profile + timetable record are written together. If an unlinked
       // timetable employee already exists, link that record instead of
       // creating a duplicate employee.
+      const targetEmployeeId = existingEmployee
+        ? existingEmployee.id
+        : crypto.randomUUID();
       const batch = writeBatch(db);
       batch.set(doc(db, "users", createdUser.uid), {
         name: cleanName,
@@ -1708,14 +1913,14 @@ async function rejectRequest(
       });
 
       if (existingEmployee) {
-        batch.update(doc(db, "employees", existingEmployee.id), {
+        batch.update(doc(db, "employees", targetEmployeeId), {
           name: cleanName,
           email: cleanEmail,
           authUID: createdUser.uid,
           updatedAt: serverTimestamp()
         });
       } else {
-        batch.set(doc(db, "employees", crypto.randomUUID()), {
+        batch.set(doc(db, "employees", targetEmployeeId), {
           name: cleanName,
           email: cleanEmail,
           authUID: createdUser.uid,
@@ -1725,6 +1930,16 @@ async function rejectRequest(
       }
       await batch.commit();
       recordsCreated = true;
+
+      if (newEmployeePayType === "hourly") {
+        await saveEmployeePayConfig(targetEmployeeId, {
+          payType: "hourly",
+          hourlyRate: cleanHourlyRate,
+          halfShiftPay: null,
+          fullShiftPay: null,
+          halfShiftMaxHours: null
+        });
+      }
 
       let emailSent = true;
       try {
@@ -1736,6 +1951,8 @@ async function rejectRequest(
 
       setNewEmployeeName("");
       setNewEmployeeEmail("");
+      setNewEmployeePayType("shift");
+      setNewEmployeeHourlyRate("");
       setShowAddEmployee(false);
       setAppNotice(
         emailSent
@@ -1837,6 +2054,14 @@ async function rejectRequest(
           .forEach((ref) => batch.delete(ref));
         await batch.commit();
       }
+      // Clean up manager-only pay config for this employee (non-fatal).
+      const remainingConfigs = { ...employeePayConfigs };
+      delete remainingConfigs[employee.id];
+      setEmployeePayConfigs(remainingConfigs);
+      saveLocalPayrollState(payrollDefaults, remainingConfigs);
+      deleteDoc(doc(db, "payrollSettings", `employee_${employee.id}`)).catch(
+        () => {}
+      );
       setError("");
     } catch (err) {
 
@@ -2158,6 +2383,23 @@ async function rejectRequest(
 {isManager && (
   <button
     className={
+      activeTab === "payroll"
+        ? "nav-button active"
+        : "nav-button"
+    }
+    onClick={() =>
+      setActiveTab(
+        "payroll"
+      )
+    }
+  >
+    💶 Stipendi
+  </button>
+)}
+
+{isManager && (
+  <button
+    className={
       activeTab === "shiftPresets"
         ? "nav-button active"
         : "nav-button"
@@ -2220,6 +2462,10 @@ async function rejectRequest(
 setNewEmployeeEmail={
   setNewEmployeeEmail
 }
+          newEmployeePayType={newEmployeePayType}
+          setNewEmployeePayType={setNewEmployeePayType}
+          newEmployeeHourlyRate={newEmployeeHourlyRate}
+          setNewEmployeeHourlyRate={setNewEmployeeHourlyRate}
           addEmployee={
             addEmployee
           }
@@ -2264,6 +2510,21 @@ setNewEmployeeEmail={
     }
   />
 
+)}
+
+{activeTab === "payroll" && isManager && (
+  <PayrollView
+    month={month}
+    setMonth={setMonth}
+    employees={employees}
+    shifts={shifts}
+    payrollDefaults={payrollDefaults}
+    employeePayConfigs={employeePayConfigs}
+    payrollSyncWarning={payrollSyncWarning}
+    onSaveDefaults={savePayrollDefaults}
+    onSaveEmployeeRate={saveEmployeePayConfig}
+    onQueuePayrollEmail={queuePayrollEmail}
+  />
 )}
 
 {activeTab === "shiftPresets" && isManager && (
