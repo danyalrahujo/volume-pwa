@@ -2,6 +2,7 @@ import { useState } from "react";
 import { collection, doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import { durationText, minutesToTime, sameDay } from "../lib/time.js";
+import { useLanguage } from "../lib/useLanguage.js";
 
 // MANAGER DEPARTMENT WEEKLY TIMETABLE
 // ============================================================
@@ -13,6 +14,7 @@ export default function ManagerDepartmentTimetable({
   openEditShift,
   isManager = true
 }) {
+  const { t, locale } = useLanguage();
 
   const departments = [
   "Bar",
@@ -109,7 +111,7 @@ const [isGeneratingExport, setIsGeneratingExport] =
     );
     const periodText =
   publicationStart.toLocaleDateString(
-    "it-IT",
+    locale,
     {
       month: "long",
       day: "numeric",
@@ -118,7 +120,7 @@ const [isGeneratingExport, setIsGeneratingExport] =
   ) +
   "–" +
   publicationEnd.toLocaleDateString(
-    "it-IT",
+    locale,
     {
       month: "long",
       day: "numeric",
@@ -140,8 +142,8 @@ publishBatch.set(publicationRef, {
 
 publishBatch.set(notificationRef, {
   type: "timetable_published",
-  title: "Orario pubblicato",
-  message: `Il calendario per ${periodText} è ora disponibile.`,
+  title: t("timetable.publishedNotifTitle"),
+  message: t("timetable.publishedNotifBody", { period: periodText }),
   publicationID: publicationRef.id,
   createdAt: serverTimestamp(),
   read: false
@@ -151,7 +153,7 @@ await publishBatch.commit();
 
     setShowPublishModal(false);
 
-    alert("Orario pubblicato");
+    alert(t("timetable.publishedAlert"));
 
   } catch (error) {
 
@@ -160,9 +162,7 @@ await publishBatch.commit();
       error
     );
 
-    alert(
-      `Publish error: ${error.message}`
-    );
+    alert(t("timetable.publishError", { message: error.message }));
   }
 }
 function shareTimetableOnWhatsApp() {
@@ -245,7 +245,7 @@ function shareTimetableOnWhatsApp() {
       const { start, end } = getExportPeriod(sharePeriod);
       const weeks = splitIntoWeeks(start, end);
 
-      const monthName = start.toLocaleDateString("it-IT", {
+      const monthName = start.toLocaleDateString(locale, {
         month: "long",
         year: "numeric"
       });
@@ -265,8 +265,8 @@ function shareTimetableOnWhatsApp() {
         }
 
         const periodLabel =
-          `${week.start.toLocaleDateString("it-IT")} – ` +
-          `${week.end.toLocaleDateString("it-IT")}`;
+          `${week.start.toLocaleDateString(locale)} – ` +
+          `${week.end.toLocaleDateString(locale)}`;
 
         const element = document.createElement("div");
 
@@ -289,7 +289,7 @@ function shareTimetableOnWhatsApp() {
             VOLUME
           </div>
           <div style="font-size:22px;font-weight:700;margin-top:8px">
-            ORARIO DEL PERSONALE
+            ${t("timetable.exportHeading")}
           </div>
           <div style="font-size:15px;color:#64748b;margin-top:8px">
             ${periodLabel}
@@ -297,7 +297,11 @@ function shareTimetableOnWhatsApp() {
           ${
             weeks.length > 1
               ? `<div style="font-size:13px;color:#64748b;margin-top:5px">
-                   ${monthName} · Settimana ${weekIndex + 1} di ${weeks.length}
+                   ${t("timetable.exportWeekOf", {
+                     month: monthName,
+                     current: weekIndex + 1,
+                     total: weeks.length
+                   })}
                  </div>`
               : ""
           }
@@ -318,7 +322,7 @@ function shareTimetableOnWhatsApp() {
         const header = document.createElement("tr");
         const departmentHeader = document.createElement("th");
 
-        departmentHeader.textContent = "DIPARTIMENTO";
+        departmentHeader.textContent = t("timetable.departmentHeader");
 
         Object.assign(departmentHeader.style, {
           width: "180px",
@@ -334,7 +338,7 @@ function shareTimetableOnWhatsApp() {
         dates.forEach((date) => {
           const th = document.createElement("th");
 
-          th.textContent = date.toLocaleDateString("it-IT", {
+          th.textContent = date.toLocaleDateString(locale, {
             weekday: "short",
             day: "2-digit",
             month: "2-digit"
@@ -497,7 +501,7 @@ function shareTimetableOnWhatsApp() {
           blob,
           `${filePrefix}.pdf`,
           "application/pdf",
-          `${start.toLocaleDateString("it-IT")} – ${end.toLocaleDateString("it-IT")}`
+          `${start.toLocaleDateString(locale)} – ${end.toLocaleDateString(locale)}`
         );
       } else if (canvases.length === 1) {
         // Preserve the current single-week PNG experience.
@@ -506,7 +510,7 @@ function shareTimetableOnWhatsApp() {
             if (result) {
               resolve(result);
             } else {
-              reject(new Error("Impossibile creare l'immagine."));
+              reject(new Error(t("timetable.exportImageError")));
             }
           }, "image/png");
         });
@@ -515,7 +519,7 @@ function shareTimetableOnWhatsApp() {
           blob,
           `${filePrefix}.png`,
           "image/png",
-          `${start.toLocaleDateString("it-IT")} – ${end.toLocaleDateString("it-IT")}`
+          `${start.toLocaleDateString(locale)} – ${end.toLocaleDateString(locale)}`
         );
       } else {
         // Longer PNG exports are downloaded individually, one per week.
@@ -525,7 +529,7 @@ function shareTimetableOnWhatsApp() {
               if (result) {
                 resolve(result);
               } else {
-                reject(new Error("Impossibile creare l'immagine."));
+                reject(new Error(t("timetable.exportImageError")));
               }
             }, "image/png");
           });
@@ -545,14 +549,11 @@ function shareTimetableOnWhatsApp() {
           window.setTimeout(() => URL.revokeObjectURL(url), 60000);
         }
 
-        alert(
-          `Sono state generate ${canvases.length} immagini PNG, una per settimana. ` +
-          "Controlla la cartella Download."
-        );
+        alert(t("timetable.exportMultiPngAlert", { count: canvases.length }));
       }
     } catch (error) {
       console.error("Errore nella creazione dell'orario:", error);
-      alert(`Impossibile generare il file: ${error.message}`);
+      alert(t("timetable.exportError", { message: error.message }));
     } finally {
       exportElements.forEach((element) => element.remove());
       setIsGeneratingExport(false);
@@ -564,9 +565,7 @@ function shareTimetableOnWhatsApp() {
       type: mimeType
     });
 
-    const message =
-      `📅 VOLUME – Orario del personale\n${periodLabel}\n` +
-      "Orario aggiornato.";
+    const message = t("timetable.whatsappMessage", { period: periodLabel });
 
     if (
       navigator.canShare &&
@@ -575,7 +574,7 @@ function shareTimetableOnWhatsApp() {
     ) {
       try {
         await navigator.share({
-          title: "VOLUME – Orario del personale",
+          title: t("timetable.whatsappTitle"),
           text: message,
           files: [file]
         });
@@ -690,7 +689,7 @@ function shareTimetableOnWhatsApp() {
           item.id === employeeID
       );
 
-    return employee?.name || "Employee";
+    return employee?.name || t("common.employeeFallback");
   }
 
   function formatWeekTitle() {
@@ -703,7 +702,7 @@ function shareTimetableOnWhatsApp() {
 
     const firstMonth =
       first.toLocaleDateString(
-        "it-IT",
+        locale,
         {
           month: "long"
         }
@@ -711,7 +710,7 @@ function shareTimetableOnWhatsApp() {
 
     const lastMonth =
       last.toLocaleDateString(
-        "it-IT",
+        locale,
         {
           month: "long"
         }
@@ -737,11 +736,13 @@ function shareTimetableOnWhatsApp() {
         <div>
 
           <h1>
-            Orario
+            {t("timetable.title")}
           </h1>
 
           <p>
-            Gestisci i turni per dipartimento
+            {isManager
+              ? t("timetable.subtitleManager")
+              : t("timetable.subtitleEmployee")}
           </p>
 
         </div>
@@ -773,7 +774,7 @@ function shareTimetableOnWhatsApp() {
           className="today-button"
           onClick={goToday}
         >
-          Oggi
+          {t("common.today")}
         </button>
 
       </div>
@@ -790,7 +791,7 @@ function shareTimetableOnWhatsApp() {
           <div className="table-row table-header">
 
             <div className="employee-column">
-              DIPARTIMENTO
+              {t("timetable.departmentHeader")}
             </div>
 
             {weekDates.map(
@@ -812,7 +813,7 @@ function shareTimetableOnWhatsApp() {
 
                   <span>
                     {date.toLocaleDateString(
-                      "it-IT",
+                      locale,
                       {
                         weekday:
                           "short"
@@ -968,11 +969,11 @@ function shareTimetableOnWhatsApp() {
      <div className="info-row">
 
   <span>
-    {employees.length}{" "}dipendenti
+    {t("common.employeesCount", { count: employees.length })}
   </span>
 
   <span>
-    Vista settimanale
+    {t("timetable.weeklyView")}
   </span>
 
   {isManager && (
@@ -984,14 +985,14 @@ function shareTimetableOnWhatsApp() {
         setShowPublishModal(true)
       }
     >
-      📢 Pubblica turni
+      {t("timetable.publish")}
     </button>
 
     <button
       className="whatsapp-button"
       onClick={shareTimetableOnWhatsApp}
     >
-      🟢 Condividi su WhatsApp
+      {t("timetable.shareWhatsApp")}
     </button>
 
     <button
@@ -1002,7 +1003,7 @@ function shareTimetableOnWhatsApp() {
         )
       }
     >
-      + Aggiungi turno
+      {t("timetable.addShift")}
     </button>
 
   </div>
@@ -1027,18 +1028,18 @@ function shareTimetableOnWhatsApp() {
       <div className="modal-header">
         <div>
           <h2 id="share-modal-title">
-            Condividi orario
+            {t("timetable.shareTitle")}
           </h2>
 
           <p>
-            Genera un'immagine o un PDF da inviare su WhatsApp.
+            {t("timetable.shareSubtitle")}
           </p>
         </div>
 
         <button
           className="close-button"
           onClick={() => setShowShareModal(false)}
-          aria-label="Chiudi"
+          aria-label={t("common.close")}
         >
           ×
         </button>
@@ -1046,7 +1047,7 @@ function shareTimetableOnWhatsApp() {
 
       <div className="form">
         <label>
-          Periodo dell'orario
+          {t("timetable.periodLabel")}
 
           <select
             value={sharePeriod}
@@ -1055,25 +1056,25 @@ function shareTimetableOnWhatsApp() {
             }
           >
             <option value="this-week">
-              Questa settimana
+              {t("timetable.periodThisWeek")}
             </option>
 
             <option value="next-week">
-              Prossima settimana
+              {t("timetable.periodNextWeek")}
             </option>
 
             <option value="two-weeks">
-              Prossime 2 settimane
+              {t("timetable.periodTwoWeeks")}
             </option>
 
             <option value="this-month">
-              Questo mese
+              {t("timetable.periodThisMonth")}
             </option>
           </select>
         </label>
 
         <label>
-          Formato del file
+          {t("timetable.fileFormat")}
 
           <select
             value={shareFormat}
@@ -1082,11 +1083,11 @@ function shareTimetableOnWhatsApp() {
             }
           >
             <option value="png">
-              Immagine PNG
+              {t("timetable.formatPng")}
             </option>
 
             <option value="pdf">
-              Documento PDF
+              {t("timetable.formatPdf")}
             </option>
           </select>
         </label>
@@ -1097,7 +1098,7 @@ function shareTimetableOnWhatsApp() {
             onClick={() => setShowShareModal(false)}
             disabled={isGeneratingExport}
           >
-            Annulla
+            {t("common.cancel")}
           </button>
 
           <button
@@ -1106,8 +1107,8 @@ function shareTimetableOnWhatsApp() {
             disabled={isGeneratingExport}
           >
             {isGeneratingExport
-              ? "Generazione in corso..."
-              : "Genera e condividi"}
+              ? t("timetable.generating")
+              : t("timetable.generateAndShare")}
           </button>
         </div>
       </div>
@@ -1125,11 +1126,11 @@ function shareTimetableOnWhatsApp() {
         <div>
 
           <h2>
-            Orario di pubblicazione
+            {t("timetable.publishTitle")}
           </h2>
 
           <p>
-            Scegli il periodo che desideri pubblicare.
+            {t("timetable.publishSubtitle")}
           </p>
 
         </div>
@@ -1149,7 +1150,7 @@ function shareTimetableOnWhatsApp() {
       <div className="form">
 
         <label>
-          Periodo dell'orario
+          {t("timetable.periodLabel")}
 
           <select
   value={publishPeriod}
@@ -1161,19 +1162,19 @@ function shareTimetableOnWhatsApp() {
 >
 
             <option value="this-week">
-              Questa settimana
+              {t("timetable.periodThisWeek")}
             </option>
 
             <option value="next-week">
-              Prossima settimana
+              {t("timetable.periodNextWeek")}
             </option>
 
             <option value="two-weeks">
-              Prossime 2 settimane
+              {t("timetable.periodTwoWeeks")}
             </option>
 
             <option value="this-month">
-              Questo mese
+              {t("timetable.periodThisMonth")}
             </option>
 
           </select>
@@ -1193,14 +1194,14 @@ function shareTimetableOnWhatsApp() {
                 setShowPublishModal(false)
               }
             >
-              Annulla
+              {t("common.cancel")}
             </button>
 
             <button
   className="primary-button"
   onClick={publishTimetable}
 >
-  Pubblicare
+  {t("timetable.publishConfirm")}
 </button>
 
           </div>

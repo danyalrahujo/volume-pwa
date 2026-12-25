@@ -1,45 +1,26 @@
 import { useState } from "react";
 import { durationMinutes, durationText, minutesToTime } from "../lib/time.js";
+import { useLanguage } from "../lib/useLanguage.js";
 import TimeOptions from "./TimeOptions.jsx";
 
-function ShiftPresetEditor({
-  preset,
-  onClose,
-  onSave
-}) {
-
-  const [name, setName] =
-    useState(
-      preset?.name || ""
-    );
-
-  const [department, setDepartment] =
-    useState(
-      preset?.department || "Bar"
-    );
-
-  const [start, setStart] =
-    useState(
-      preset?.start ?? 1020
-    );
-
-  const [end, setEnd] =
-    useState(
-      preset?.end ?? 150
-    );
+function ShiftPresetEditor({ preset, onClose, onSave }) {
+  const { t } = useLanguage();
+  const [name, setName] = useState(preset?.name || "");
+  const [department, setDepartment] = useState(preset?.department || "Bar");
+  const [start, setStart] = useState(preset?.start ?? 1020);
+  const [end, setEnd] = useState(preset?.end ?? 150);
 
   const presetDuration = durationMinutes(Number(start), Number(end));
   const presetTooLong = presetDuration > 16 * 60;
 
   function save() {
-
     if (!name.trim()) {
-      alert("Inserisci il nome del turno.");
+      alert(t("presets.nameRequired"));
       return;
     }
 
     if (presetTooLong) {
-      alert("La durata supera le 16 ore. Controlla inizio e fine.");
+      alert(t("presets.tooLongAlert"));
       return;
     }
 
@@ -49,156 +30,84 @@ function ShiftPresetEditor({
       department,
       start: Number(start),
       end: Number(end),
-      active:
-        preset?.active !== false
+      active: preset?.active !== false
     });
-
   }
 
   return (
     <div className="modal-overlay">
-
       <div className="modal">
-
         <div className="modal-header">
+          <h2>{preset ? t("presets.editTitle") : t("presets.newTitle")}</h2>
 
-          <h2>
-            {preset
-              ? "Modifica turno predefinito"
-              : "Nuovo turno predefinito"}
-          </h2>
-
-          <button
-            className="icon-button"
-            onClick={onClose}
-          >
+          <button className="icon-button" onClick={onClose}>
             ✕
           </button>
-
         </div>
 
         <div className="form-group">
-
-          <label>
-            Nome turno
-          </label>
+          <label>{t("presets.nameLabel")}</label>
 
           <input
             type="text"
             value={name}
-            onChange={(event) =>
-              setName(event.target.value)
-            }
-            placeholder="Es. Bar 1"
+            onChange={(event) => setName(event.target.value)}
+            placeholder={t("presets.namePlaceholder")}
           />
-
         </div>
 
         <div className="form-group">
-
-          <label>
-            Reparto
-          </label>
+          <label>{t("presets.departmentLabel")}</label>
 
           <select
             value={department}
-            onChange={(event) =>
-              setDepartment(event.target.value)
-            }
+            onChange={(event) => setDepartment(event.target.value)}
           >
-
-            <option value="Bar">
-              Bar
-            </option>
-
-            <option value="Sala">
-              Sala
-            </option>
-
-            <option value="Piattini">
-              Piattini
-            </option>
-
+            <option value="Bar">Bar</option>
+            <option value="Sala">Sala</option>
+            <option value="Piattini">Piattini</option>
             <option value="Preparazione/Ricevimento">
               Preparazione/Ricevimento
             </option>
-
           </select>
-
         </div>
 
         <div className="form-row">
-
           <div className="form-group">
-
-            <label>
-              Inizio
-            </label>
-
+            <label>{t("shiftEditor.start")}</label>
             <select
               value={start}
-              onChange={(event) =>
-                setStart(
-                  Number(event.target.value)
-                )
-              }
+              onChange={(event) => setStart(Number(event.target.value))}
             >
-
               <TimeOptions />
-
             </select>
-
           </div>
 
           <div className="form-group">
-
-            <label>
-              Fine
-            </label>
-
+            <label>{t("shiftEditor.end")}</label>
             <select
               value={end}
-              onChange={(event) =>
-                setEnd(
-                  Number(event.target.value)
-                )
-              }
+              onChange={(event) => setEnd(Number(event.target.value))}
             >
-
               <TimeOptions />
-
             </select>
-
           </div>
-
         </div>
 
         <div className="duration-box">
-
-          Durata:{" "}
-
-          <strong>
-            {durationText(
-              Number(start),
-              Number(end)
-            )}
-          </strong>
-
+          {t("presets.durationPrefix")}{" "}
+          <strong>{durationText(Number(start), Number(end))}</strong>
           {presetTooLong && (
             <span className="duration-warning">
-              {" "}— troppo lunga (massimo 16 ore)
+              {" "}
+              {t("shiftEditor.tooLong")}
             </span>
           )}
-
         </div>
 
         <div className="modal-actions">
-
-          <button
-            className="secondary-button"
-            onClick={onClose}
-          >
-            Annulla
+          <button className="secondary-button" onClick={onClose}>
+            {t("common.cancel")}
           </button>
 
           <button
@@ -206,17 +115,13 @@ function ShiftPresetEditor({
             onClick={save}
             disabled={!name.trim() || presetTooLong}
           >
-            Salva
+            {t("common.save")}
           </button>
-
         </div>
-
       </div>
-
     </div>
   );
 }
-
 
 export default function ShiftPresetsView({
   shiftPresets,
@@ -224,11 +129,9 @@ export default function ShiftPresetsView({
   onUpdatePreset,
   onDeletePreset
 }) {
-  const [showEditor, setShowEditor] =
-    useState(false);
-
-  const [editingPreset, setEditingPreset] =
-    useState(null);
+  const { t } = useLanguage();
+  const [showEditor, setShowEditor] = useState(false);
+  const [editingPreset, setEditingPreset] = useState(null);
 
   function openAddPreset() {
     setEditingPreset(null);
@@ -246,230 +149,108 @@ export default function ShiftPresetsView({
 
   return (
     <main className="preset-page">
-
-      {/* PAGE HEADER */}
-
       <div className="preset-page-header">
-
         <div className="preset-page-title">
-
-          <h1>
-            Turni predefiniti
-          </h1>
-
-          <p>
-            Gestisci gli orari predefiniti
-            per ogni reparto.
-          </p>
-
+          <h1>{t("presets.title")}</h1>
+          <p>{t("presets.subtitle")}</p>
         </div>
 
         <button
           className="primary-button preset-add-button"
           onClick={openAddPreset}
         >
-          + Aggiungi turno
+          {t("presets.add")}
         </button>
-
       </div>
 
-
-      {/* PRESET CARD */}
-
       <section className="preset-card">
-
         <div className="preset-card-header">
-
           <div>
-
-            <h2>
-              Orari configurati
-            </h2>
-
-            <p>
-              Seleziona gli orari che vuoi usare
-              quando crei un nuovo turno.
-            </p>
-
+            <h2>{t("presets.configuredTitle")}</h2>
+            <p>{t("presets.configuredSubtitle")}</p>
           </div>
 
           <span className="preset-count">
-
             {shiftPresets.length}{" "}
-
             {shiftPresets.length === 1
-              ? "turno"
-              : "turni"}
-
+              ? t("common.shiftSingular")
+              : t("common.shiftPlural")}
           </span>
-
         </div>
 
-
         {shiftPresets.length === 0 ? (
-
           <div className="preset-empty">
+            <div className="preset-empty-icon">⚙️</div>
+            <h3>{t("presets.emptyTitle")}</h3>
+            <p>{t("presets.emptyBody")}</p>
 
-            <div className="preset-empty-icon">
-              ⚙️
-            </div>
-
-            <h3>
-              Nessun turno predefinito
-            </h3>
-
-            <p>
-              Crea il primo turno predefinito
-              per velocizzare la gestione del calendario.
-            </p>
-
-            <button
-              className="primary-button"
-              onClick={openAddPreset}
-            >
-              + Crea il primo turno
+            <button className="primary-button" onClick={openAddPreset}>
+              {t("presets.createFirst")}
             </button>
-
           </div>
-
         ) : (
-
           <div className="preset-list">
-
             {shiftPresets.map((preset) => (
-
-              <div
-                key={preset.id}
-                className="preset-row"
-              >
-
-                {/* PRESET INFO */}
-
+              <div key={preset.id} className="preset-row">
                 <div className="preset-main">
-
-                  <div className="preset-title">
-                    {preset.name}
-                  </div>
-
+                  <div className="preset-title">{preset.name}</div>
                   <div className="preset-department">
-                    Reparto:{" "}
-                    <span>
-                      {preset.department}
-                    </span>
+                    {t("presets.departmentPrefix")}{" "}
+                    <span>{preset.department}</span>
                   </div>
-
                 </div>
-
-
-                {/* TIME */}
 
                 <div className="preset-time">
-
                   <div className="preset-hours">
-
-                    {minutesToTime(
-                      preset.start
-                    )}
-
-                    <span>
-                      →
-                    </span>
-
-                    {minutesToTime(
-                      preset.end
-                    )}
-
+                    {minutesToTime(preset.start)}
+                    <span>→</span>
+                    {minutesToTime(preset.end)}
                   </div>
-
                   <div className="preset-duration">
-
-                    Durata:{" "}
-                    {durationText(
-                      preset.start,
-                      preset.end
-                    )}
-
+                    {t("presets.durationPrefix")}{" "}
+                    {durationText(preset.start, preset.end)}
                   </div>
-
                 </div>
 
-
-                {/* ACTIONS */}
-
                 <div className="preset-actions">
-
                   <button
                     className="secondary-button"
-                    onClick={() =>
-                      openEditPreset(
-                        preset
-                      )
-                    }
+                    onClick={() => openEditPreset(preset)}
                   >
-                    Modifica
+                    {t("common.edit")}
                   </button>
 
                   <button
                     className="danger-button"
-                    onClick={() =>
-                      removePreset(
-                        preset.id
-                      )
-                    }
+                    onClick={() => removePreset(preset.id)}
                   >
-                    Elimina
+                    {t("common.delete")}
                   </button>
-
                 </div>
-
               </div>
-
             ))}
-
           </div>
-
         )}
-
       </section>
 
-
-      {/* EDITOR */}
-
       {showEditor && (
-
         <ShiftPresetEditor
           preset={editingPreset}
-
           onClose={() => {
             setShowEditor(false);
             setEditingPreset(null);
           }}
-
           onSave={async (presetData) => {
-
             if (presetData.id) {
-
-              await onUpdatePreset(
-                presetData.id,
-                presetData
-              );
-
+              await onUpdatePreset(presetData.id, presetData);
             } else {
-
-              await onAddPreset(
-                presetData
-              );
-
+              await onAddPreset(presetData);
             }
-
             setShowEditor(false);
             setEditingPreset(null);
-
           }}
         />
-
       )}
-
     </main>
   );
 }
