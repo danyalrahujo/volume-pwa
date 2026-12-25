@@ -139,6 +139,14 @@ export const TRANSLATIONS = {
     "timetable.whatsappMessage":
       "📅 VOLUME – Orario del personale\n{period}\nOrario aggiornato.",
 
+    // Next shift card
+    "nextShift.title": "Il tuo prossimo turno",
+    "nextShift.inProgress": "In corso",
+    "nextShift.none": "Nessun turno in programma",
+    "nextShift.endsNextDay": "termina il giorno dopo",
+    "nextShift.shiftsThisMonth": "Turni questo mese",
+    "nextShift.hoursThisMonth": "Ore questo mese",
+
     // Shift Editor
     "shiftEditor.editTitle": "Modifica turno",
     "shiftEditor.addTitle": "Aggiungi turno",
@@ -487,6 +495,14 @@ export const TRANSLATIONS = {
     "timetable.whatsappTitle": "VOLUME – Staff timetable",
     "timetable.whatsappMessage":
       "📅 VOLUME – Staff timetable\n{period}\nUpdated schedule.",
+
+    // Next shift card
+    "nextShift.title": "Your next shift",
+    "nextShift.inProgress": "In progress",
+    "nextShift.none": "No upcoming shifts",
+    "nextShift.endsNextDay": "ends next day",
+    "nextShift.shiftsThisMonth": "Shifts this month",
+    "nextShift.hoursThisMonth": "Hours this month",
 
     // Shift Editor
     "shiftEditor.editTitle": "Edit shift",

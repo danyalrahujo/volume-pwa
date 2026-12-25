@@ -299,6 +299,128 @@ button {
 }
 
 
+/* =====================================================
+   NEXT SHIFT CARD
+   ============================================================ */
+
+.next-shift-section {
+  max-width: 1800px;
+
+  margin: 0 auto;
+
+  padding: 24px 24px 0;
+}
+
+.next-shift-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+
+  padding: 18px 22px;
+
+  border-radius: 16px;
+
+  background: #173b75;
+  color: white;
+
+  box-shadow: 0 8px 24px rgba(23, 59, 117, 0.25);
+}
+
+.next-shift-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  min-width: 0;
+}
+
+.next-shift-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.next-shift-badge {
+  padding: 2px 10px;
+
+  border-radius: 999px;
+
+  background: #22c55e;
+  color: white;
+
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.next-shift-date {
+  font-size: 24px;
+  line-height: 1.2;
+
+  text-transform: capitalize;
+}
+
+.next-shift-details {
+  font-size: 15px;
+
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.next-shift-none {
+  font-size: 20px;
+}
+
+.next-shift-stats {
+  display: flex;
+  gap: 28px;
+}
+
+.next-shift-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.next-shift-stat strong {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.next-shift-stat span {
+  font-size: 12px;
+  text-align: center;
+
+  color: rgba(255, 255, 255, 0.75);
+}
+
+@media (max-width: 640px) {
+  .next-shift-section {
+    padding: 16px 14px 0;
+  }
+
+  .next-shift-card {
+    padding: 16px 18px;
+  }
+
+  .next-shift-date {
+    font-size: 20px;
+  }
+
+  .next-shift-stats {
+    gap: 20px;
+  }
+}
+
+
 /* =====================================================   MONTH NAVIGATION
    ============================================================ */
 

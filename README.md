@@ -78,6 +78,28 @@ workflow runs every five minutes, sends FCM notifications to employee
 devices, removes stale tokens, and marks the publication as sent. It
 needs the `FIREBASE_SERVICE_ACCOUNT` repository secret.
 
+## Next-shift card & shift reminders
+
+The timetable tab opens with a card for the signed-in user's own
+employee record: their next shift (in-progress and overnight shifts
+included), shifts done/total this month, and hours worked this month.
+It is localized IT/EN like the rest of the app.
+
+The same `process-publications` workflow also sends per-employee shift
+reminder pushes (Italian text) in Europe/Rome time:
+
+- **Evening before:** at/after 18:00 for tomorrow's shift.
+- **Soon:** within 2 hours before the shift starts.
+
+Reminders go only to the shift owner's devices
+(`employees` → `authUID` → `users/{uid}/pushTokens`, active profile
+required). Each reminder is claimed first as a deterministic
+`shiftReminders/{shiftId}_evening` / `{shiftId}_soon` document, so
+overlapping cron runs never send duplicates; employees with no push
+tokens are skipped without claiming, so enabling notifications inside
+the window still works. No Firestore rules change is needed: clients
+are denied by the catch-all rule and the Admin SDK bypasses rules.
+
 ## Payroll, employee earnings & automated invoice emails
 
 - **Manager Payroll (`Stipendi`)** — visible only to managers:
