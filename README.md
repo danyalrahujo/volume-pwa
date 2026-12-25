@@ -78,20 +78,27 @@ workflow runs every five minutes, sends FCM notifications to employee
 devices, removes stale tokens, and marks the publication as sent. It
 needs the `FIREBASE_SERVICE_ACCOUNT` repository secret.
 
-## Payroll & automated invoice emails (manager only)
+## Payroll, employee earnings & automated invoice emails
 
-The **Stipendi** tab is only visible to managers:
-
-- **Automatic pay calculation:** defaults to half shift (`≤ 6 h` = `€ 50,00`)
-  and full shift (`> 6 h`, e.g. `9 h` = `€ 70,00`). Managers can adjust the
-  default threshold/rates and configure any employee with custom shift rates
-  or a dedicated **hourly rate (`€/ora`)** (also available when adding a new
-  employee).
-- **Periods:** supports both monthly navigation and custom date ranges
-  (weekly, last 14 days, or any custom start/end date).
-- **PDF invoices:** marking an employee as paid generates a detailed A4 PDF
-  invoice with shift-by-shift work dates, times, departments, hours, and
-  totals without storing payment history in Firestore.
+- **Manager Payroll (`Stipendi`)** — visible only to managers:
+  - **Automatic pay calculation:** defaults to half shift (`≤ 6 h` = `€ 50,00`)
+    and full shift (`> 6 h`, e.g. `9 h` = `€ 70,00`). Managers can adjust the
+    default threshold/rates and configure any employee with custom shift rates
+    or a dedicated **hourly rate (`€/ora`)** (also available when adding a new
+    employee).
+  - **Periods:** supports both monthly navigation and custom date ranges
+    (weekly, last 14 days, or any custom start/end date).
+  - **PDF invoices:** marking an employee as paid generates a detailed A4 PDF
+    invoice with shift-by-shift work dates, times, departments, hours, and
+    totals without storing payment history in Firestore.
+- **Employee Privacy & Personal Earnings (`Guadagni` / `Earnings`):**
+  - Employees do not see the **Dipendenti** or **Ore** tabs (preventing
+    visibility into other employees' working hours or totals).
+  - Instead, employees have a private **I miei guadagni** tab showing only
+    their own worked days, hours, shift breakdown, and total earnings.
+  - `firestore.rules` restricts `payrollSettings` so employees can only read
+    default shift rates and their own pay config (`authUID == request.auth.uid`),
+    never other employees' rates.
 - **Free automated email delivery:** clicking **Invia automaticamente via
   Email** queues an invoice in `payrollEmailQueue`. The
   `process-payroll-emails` GitHub Actions workflow generates the PDF, emails

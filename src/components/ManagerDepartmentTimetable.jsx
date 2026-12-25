@@ -996,9 +996,11 @@ function shareTimetableOnWhatsApp() {
 
      <div className="info-row">
 
-  <span>
-    {t("common.employeesCount", { count: employees.length })}
-  </span>
+  {isManager && (
+    <span>
+      {t("common.employeesCount", { count: employees.length })}
+    </span>
+  )}
 
   <span>
     {t("timetable.weeklyView")}

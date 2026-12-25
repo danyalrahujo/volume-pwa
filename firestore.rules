@@ -128,10 +128,24 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
-    // Payroll rate settings (default shift pay + per-employee hourly/custom rates).
-    // Strictly private to managers; employees can never read or modify them.
+    // Payroll rate settings: managers can read/write all settings; employees
+    // can only read default shift rates and their own personal pay config
+    // (never list or read other employees' rates).
+    match /payrollSettings/defaults {
+      allow get: if hasProfile();
+      allow list, write: if isManager();
+    }
+
     match /payrollSettings/{settingId} {
-      allow read, write: if isManager();
+      allow get: if isManager()
+        || (
+          hasProfile()
+          && (
+            resource == null
+            || resource.data.authUID == request.auth.uid
+          )
+        );
+      allow list, write: if isManager();
     }
 
     // Short-lived queue for automated payroll invoice emails. Created by a
