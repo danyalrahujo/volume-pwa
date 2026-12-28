@@ -113,7 +113,7 @@ permission already granted re-registers the token under that user, and
 signing out removes it from the departing user. The notification
 script also resolves ownership globally (most recently updated record
 wins), so personal shift reminders go only to the device's current
-owner, while timetable publications still go to all employees (one
+owner, while timetable publications go to all roles (one
 copy per device).
 
 ## Next-shift card & shift reminders
