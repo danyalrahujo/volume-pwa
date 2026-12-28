@@ -54,7 +54,8 @@ async function getUserTokens(userID, role = null) {
  * sign-ins) belongs only to the most recently updated record, so
  * personal reminders go to the last signed-in user of that device
  * instead of everyone who ever enabled notifications on it.
- * Publications still go to all employees — filtered to owned tokens,
+ * Publications go to all roles (admin, manager, accountant, employee)
+ * — filtered to owned tokens,
  * so each device gets one copy.
  */
 let ownedTokensPromise = null;
@@ -85,9 +86,10 @@ function getOwnedTokens() {
   return ownedTokensPromise;
 }
 
-async function getEmployeeTokens() {
-  const owned = await getOwnedTokens();
-  return owned.filter((entry) => entry.role === "employee");
+async function getAllUserTokens() {
+  // Timetable publish goes to everyone, whatever their role; owned-token
+  // dedupe still ensures one copy per device.
+  return getOwnedTokens();
 }
 
 /**
@@ -151,11 +153,11 @@ async function processPublications() {
     `Found ${newPublications.length} publication(s) to process.`
   );
 
-  const employeeTokens = await getEmployeeTokens();
+  const allUserTokens = await getAllUserTokens();
 
-  if (employeeTokens.length === 0) {
+  if (allUserTokens.length === 0) {
     console.log(
-      "No employee push tokens found. Marking pending publications as skipped so they do not pile up."
+      "No push tokens found. Marking pending publications as skipped so they do not pile up."
     );
     await Promise.all(
       newPublications.map((publicationDoc) =>
@@ -169,7 +171,7 @@ async function processPublications() {
   }
 
   console.log(
-    `Found ${employeeTokens.length} employee device(s).`
+    `Found ${allUserTokens.length} device(s) across all roles.`
   );
 
   for (const publicationDoc of newPublications) {
@@ -177,7 +179,7 @@ async function processPublications() {
     const notification = buildPublicationNotification(publication.type);
 
     const { successCount, failureCount } = await sendToTokens(
-      employeeTokens,
+      allUserTokens,
       notification,
       {
         type: "timetable_published",
